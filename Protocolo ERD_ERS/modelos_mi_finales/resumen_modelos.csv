@@ -1,0 +1,7 @@
+participante,uso,dias,ventanas,error_filtro,error_caracteristicas_db,equivalente,archivo
+SK1,analisis_principal,"[1, 2, 3]",1890,0.0,0.0,True,modelo_mi_SK1_logreg_combinado_reducido.joblib
+SK2,analisis_principal,"[1, 2, 3]",1890,0.0,0.0,True,modelo_mi_SK2_logreg_combinado_reducido.joblib
+SK3,analisis_principal,"[1, 2, 3]",1890,0.0,0.0,True,modelo_mi_SK3_logreg_combinado_reducido.joblib
+SV1,analisis_principal,"[1, 2, 3]",1890,0.0,0.0,True,modelo_mi_SV1_logreg_combinado_reducido.joblib
+SV2,exploratorio,"[1, 2, 3]",1890,0.0,0.0,True,modelo_mi_SV2_logreg_combinado_reducido.joblib
+SV3,analisis_principal,"[1, 2, 3]",1890,0.0,0.0,True,modelo_mi_SV3_logreg_combinado_reducido.joblib

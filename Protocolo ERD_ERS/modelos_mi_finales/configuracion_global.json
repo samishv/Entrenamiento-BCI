@@ -1,0 +1,87 @@
+{
+  "config": {
+    "FS": 250,
+    "DURACION_ENSAYO_S": 11.0,
+    "N_STFT": 0.5,
+    "PASO": 0.1,
+    "NFFT": 250,
+    "F_LOW": 8.0,
+    "F_HIGH": 30.0,
+    "BP_ORDER": 3,
+    "BANDA_MU": [
+      8.0,
+      12.0
+    ],
+    "BANDA_BETA": [
+      12.0,
+      30.0
+    ],
+    "INTERVALO_REPOSO": [
+      0.0,
+      2.0
+    ],
+    "INTERVALO_MI": [
+      3.5,
+      5.5
+    ],
+    "UMBRAL": 0.5,
+    "EPS": 1e-10,
+    "SEMILLA": 1507,
+    "BLOQUE_CAUSAL_MUESTRAS": 25,
+    "K_PASOS": 10,
+    "MODELO": "logreg",
+    "MODO_ESPACIAL": "combinado_reducido",
+    "NPERSEG": 125,
+    "PASO_M": 25,
+    "VENTANA_HISTORIAL_S": 1.4
+  },
+  "canales": [
+    "Fz",
+    "FC3",
+    "FCz",
+    "FC4",
+    "Cz",
+    "C3",
+    "C4"
+  ],
+  "orden_caracteristicas": [
+    "mu_Fz",
+    "mu_FC3",
+    "mu_FCz",
+    "mu_FC4",
+    "mu_Cz",
+    "mu_lap_contralateral",
+    "mu_lap_ipsilateral",
+    "beta_Fz",
+    "beta_FC3",
+    "beta_FCz",
+    "beta_FC4",
+    "beta_Cz",
+    "beta_lap_contralateral",
+    "beta_lap_ipsilateral"
+  ],
+  "lateralidad": {
+    "SK1": "diestro",
+    "SK2": "zurdo",
+    "SK3": "diestro",
+    "SV1": "diestro",
+    "SV2": "zurdo",
+    "SV3": "diestro"
+  },
+  "mano_imaginada": {
+    "SK1": "derecha",
+    "SK2": "izquierda",
+    "SK3": "derecha",
+    "SV1": "derecha",
+    "SV2": "izquierda",
+    "SV3": "derecha"
+  },
+  "participantes_analisis": [
+    "SK1",
+    "SK2",
+    "SK3",
+    "SV1",
+    "SV3"
+  ],
+  "participante_exploratorio": "SV2"
+}
