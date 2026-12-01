@@ -1,0 +1,19 @@
+{
+  "pid": "SV3",
+  "sesion": "D0",
+  "bloque": "B1",
+  "seed": 1796162250,
+  "fps": 138.1641030138229,
+  "n_trials": 25,
+  "mvc_sobre_tara": 77.22350000000002,
+  "tara_raw": -4.27,
+  "ruido_tara_std": 0.15799347296644886,
+  "mvc_raw_absoluto": 72.95350000000002,
+  "obj_pct": 15.0,
+  "tol_pct": 3.0,
+  "puerto": "COM10",
+  "baud": 115200,
+  "eeg_stream": "streamTEST",
+  "block_start_lsl": 455993.1999986,
+  "block_start_wallclock": "2026-12-01T15:59:12.432"
+}
