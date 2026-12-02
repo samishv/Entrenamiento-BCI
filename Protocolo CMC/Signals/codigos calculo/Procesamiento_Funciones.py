@@ -542,7 +542,7 @@ def recortar_cue_reposo(
     ruta_npz,
     marcador_ini='cue_start',
     marcador_fin='reposo_start',
-    add_start=0.0,
+    add_start=1.0,
     add_end=0.0,
     filtrar=True,
     notch_eeg=(60.0, 120.0),

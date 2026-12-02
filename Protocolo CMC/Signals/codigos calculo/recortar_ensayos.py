@@ -14,8 +14,8 @@ import matplotlib.pyplot as plt
 
 res = calcula_cmc(r"C:\Users\lrl13\OneDrive - Instituto Politecnico Nacional\TT1\Entrenamiento-BCI\Protocolo CMC\Signals\SK1\D0_B1_sync.npz",
                   metodo_espectro='Multitaper',
-                  usar_instar=False,
-                  usar_laplaciano=False,
+                  usar_instar=True ,
+                  usar_laplaciano=True,
                   electrodo_lateral='C3',
                   modo_grafica='ambas')   # 'separadas' | 'superpuestas' | 'ambas' | None
 plt.show()
