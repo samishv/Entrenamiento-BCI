@@ -59,7 +59,7 @@ os.environ.pop("SDL_VIDEO_CENTERED", None)
 # ===== JUGABILIDAD =====
 AUTO_SPEED = 1                      # Velocidad del autorun (px por frame) ERA 2
 FAIL_RETURN_SPEED = 1               # Velocidad del autorun mientras el jugador se recupera de un fallo ERA 1.2
-TOTAL_CHALLENGES = 10               # Cantidad de desafíos (globos) por nivel
+TOTAL_CHALLENGES = 5               # Cantidad de desafíos (globos) por nivel
 FIRST_STOP_TILE = 38                # Tile donde se detiene el jugador en el primer desafío
 CHALLENGE_SPACING_TILES = 60        # Distancia (en tiles) entre un desafío y el siguiente
 MAX_PRESSES = 1                     # Pulsaciones necesarias para reventar un globo
@@ -152,10 +152,10 @@ LSL_MARKER_SOURCE_ID = "rappingu-game-markers-v1"
 # El EEG (stream BCI_EEG_STREAM) llega directamente del Unicorn, no pasa por el juego.
 USAR_BCI = True                     # True: el globo revienta con la clasificación exitosa; False: con la tecla ESPACIO (modo original)
 BCI_SCRIPT = "bci_mi_online_integrated.py"                                   # ruta absoluta, o relativa a la carpeta del juego
-BCI_MODELO = os.path.join("modelos", r"C:\Users\lrl13\OneDrive - Instituto Politecnico Nacional\TT1\Entrenamiento-BCI\Protocolo ERD_ERS\modelos_mi_finales\modelo_mi_SK1_logreg_combinado_reducido.joblib")   # paquete .joblib del participante
+BCI_MODELO = os.path.join("modelos", r"C:\Users\lipsp\Documents\GitHub\Entrenamiento-BCI\Protocolo ERD_ERS\modelos_mi_finales\modelo_mi_SV1_logreg_combinado_reducido.joblib")   # paquete .joblib del participante
 BCI_EEG_STREAM = "streamTEST"       # nombre del stream LSL del Unicorn
 BCI_RETARDO_INICIO_S = 0.0          # s tras CLASSIFICATION_START antes de evaluar (ese marcador cae ~4.8 s antes del beep de la tarea)
-BCI_UMBRAL = None                   # None = umbral guardado en el .joblib (0.5)
+BCI_UMBRAL = 0.75#None                   # None = umbral guardado en el .joblib (0.5)
 BCI_K_CONSEC = 5                    # 5 cuadros consecutivos de 100 ms para validar MI
 BCI_PRINT = True                    # Muestra en consola los resultados recibidos del decodificador
 
