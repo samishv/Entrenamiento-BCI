@@ -7,7 +7,14 @@ import threading
 import math
 import time
 import array
+import json
 from datetime import datetime
+
+try:
+    from pylsl import StreamInfo, StreamOutlet, local_clock
+except ImportError:
+    StreamInfo = StreamOutlet = None
+    local_clock = None
 from bleak import BleakClient, BleakScanner
 
 from scripts.utils import load_images, Animation
@@ -131,6 +138,13 @@ STAGE_TIMER_PRINT = False            # Imprime en consola la duración de cada e
 STAGE_BASELINE_END = "HIDDEN"       # "HIDDEN": el baseline termina cuando el cuadro negro ya desapareció por completo
                                     # "FADING_OUT": termina cuando el cuadro empieza a desvanecerse
 
+# ===== MARCADORES LSL PARA SINCRONIZACION EEG =====
+LSL_MARKERS_ENABLED = True
+LSL_MARKERS_PRINT = False              # True: muestra banderas en consola; False: las envia sin imprimir
+LSL_MARKER_STREAM_NAME = "Rappingu_Markers"
+LSL_MARKER_STREAM_TYPE = "Markers"
+LSL_MARKER_SOURCE_ID = "rappingu-game-markers-v1"
+
 # ===== BEEP DE INICIO DE TAREA =====
 BEEP_ENABLED = True
 BEEP_FREQ_HZ = 700                  # Frecuencia del tono (Hz)
@@ -249,6 +263,11 @@ class Game:
         self.ble_client = None           # BleakClient activo
         self.ble_loop = None             # loop asyncio del hilo BLE
         self.ble_thread = None
+
+        # ===== MARCADORES LSL =====
+        self.marker_outlet = None
+        self._level_end_marker_sent = False
+        self._init_marker_stream()
 
         # ===== BITMAP FONT =====
         self._font_metrics_cache = {}
@@ -668,6 +687,56 @@ class Game:
         print(f"[ESP32] {data.decode()}")
 
     # =========================================================================
+    # MARCADORES LSL PARA EEG / CLASIFICADOR
+    # =========================================================================
+    def _marker_print(self, text):
+        if LSL_MARKERS_PRINT:
+            print(text)
+
+    def _init_marker_stream(self):
+        if not LSL_MARKERS_ENABLED:
+            self._marker_print("[LSL] Marcadores desactivados")
+            return
+        if StreamInfo is None:
+            self._marker_print("[LSL] pylsl no esta instalado; el juego continua sin enviar marcadores")
+            return
+        try:
+            info = StreamInfo(
+                LSL_MARKER_STREAM_NAME, LSL_MARKER_STREAM_TYPE,
+                1, 0, "string", LSL_MARKER_SOURCE_ID
+            )
+            self.marker_outlet = StreamOutlet(info)
+            self._marker_print(f"[LSL] Stream listo: {LSL_MARKER_STREAM_NAME}")
+        except Exception as error:
+            self.marker_outlet = None
+            self._marker_print(f"[LSL] No se pudo crear el stream: {error}")
+
+    def send_marker(self, event, **_ignored):
+        elapsed_s = round(self._stage_level_time(), 3) if hasattr(self, "_stage_level_t0") else 0.0
+        text = json.dumps(
+            {"event": event, "time_s": elapsed_s},
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        if getattr(self, "marker_outlet", None) is not None:
+            try:
+                timestamp = local_clock() if local_clock else 0.0
+                self.marker_outlet.push_sample([text], timestamp)
+                self._marker_print(f"[LSL -> EEG] {text}")
+                return True
+            except Exception as error:
+                self._marker_print(f"[LSL] Error al enviar {event}: {error}")
+                return False
+        self._marker_print(f"[LSL SIMULADO -> EEG] {text}")
+        return False
+
+    def _send_level_end_once(self, reason):
+        if self._level_end_marker_sent:
+            return
+        self._level_end_marker_sent = True
+        self.send_marker("LEVEL_END")
+
+    # =========================================================================
     # JUGADOR: COLOR Y MODO DE MANO
     # =========================================================================
     ORIGINAL_PLAYER_PALETTE = (
@@ -889,6 +958,7 @@ class Game:
         self.apply_level_theme(level_id)
         
         self.result_saved = False
+        self._level_end_marker_sent = False
         self.balloons_broken = 0
 
         self.time_limit = LEVEL_TIME_LIMITS.get(level_id, DEFAULT_LEVEL_TIME_LIMIT)
@@ -964,6 +1034,7 @@ class Game:
     def run(self):
         self.start_ble_if_needed()
         self.reset_level(2 if self.selected_level == 2 else 1)
+        self.send_marker("LEVEL_START")
         self._game_loop()
 
     def _is_end_screen(self):
@@ -1063,6 +1134,7 @@ class Game:
         """Procesa los eventos del juego. Devuelve False si se cerró la ventana."""
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
+                self._send_level_end_once("WINDOW_CLOSED")
                 self.running = False
                 self.playing = False
                 return False
@@ -1071,6 +1143,7 @@ class Game:
                 if event.key == pygame.K_F11:
                     self._toggle_fullscreen()
                 if event.key == pygame.K_ESCAPE:
+                    self._send_level_end_once("ESC_TO_MENU")
                     self.playing = False
                 if event.key == pygame.K_SPACE:
                     self._on_space_pressed()
@@ -1091,6 +1164,7 @@ class Game:
 
         self.state = self.RESOLVED
         self.hand_active = False
+        self.send_marker("CHALLENGE_END", result="COMPLETED")
         self._stage_event("espacio pulsado (globo reventado)")
         if not cur["scored"]:
             elapsed = max(0.0, self.time_limit - self.time_left)
@@ -1418,6 +1492,7 @@ class Game:
         if self.state == self.GAME_OVER and self.go_phase == "WALK2" and self.player.pos[0] >= self.go_walk_end_x:
             self.go_phase = "STOP"
             self.auto_speed = 0
+            self._send_level_end_once("GAME_OVER")
 
     def _update_waiting_timer(self):
         """Cuenta regresiva mientras se espera la pulsación; al agotarse el desafío se falla."""
@@ -1438,6 +1513,7 @@ class Game:
 
         self.state = self.FAILED
         self.hand_active = False
+        self.send_marker("CHALLENGE_END", result="FAILED_TIMEOUT")
         self._stage_event("tiempo agotado (sin pulsacion)")
         failed_stop_tile = self.stop_tiles[self.stop_index]
         self.escape_x_px = (failed_stop_tile + self.ESCAPE_END_OFFSET_TILES) * self.tile_size
@@ -1461,6 +1537,7 @@ class Game:
             if self.player.pos[0] + self.player.size[0] >= self.WIN_END_TILE * self.tile_size:
                 self.state = self.WIN
                 self.auto_speed = 0
+                self._send_level_end_once("LEVEL_COMPLETED")
 
     # ----- Animaciones de los desafíos -----
     def _update_balloon_pops(self, frame_dt):
@@ -1728,8 +1805,13 @@ class Game:
         elif self.msg_state == "FADING_OUT":
             self.msg_alpha = self._approach_alpha(self.msg_alpha, 0, FADE_MSG_DURATION, frame_dt)
             if self.msg_alpha <= 0:
+                finished_interval = self.msg_interval_index
                 self.msg_state = "HIDDEN"
                 self.msg_interval_index += 1
+                self.send_marker(
+                    "CLASSIFICATION_START",
+                    challenge=finished_interval + 1,
+                )
 
     # ----- HUD y pantalla final -----
     HUD_MARGIN = 8
