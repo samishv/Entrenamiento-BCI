@@ -63,10 +63,11 @@ CANALES = ['Fz', 'FC3', 'FCz', 'FC4', 'Cz', 'C3', 'C4']
 INDICES = [0, 1, 2, 3, 4, 5, 7]   # 6 = NC omitido
 N_CH    = len(CANALES)
 
-K_CONSEC = 3                  # cuadros (de 100 ms) consecutivos con P>=umbral para decidir éxito
+K_CONSEC = 5                  # cuadros (de 100 ms) consecutivos con P>=umbral para decidir éxito
 
 # Marcadores reconocidos (el resto se ignora)
 EV_INICIO = {'CLASSIFICATION_START', 'MI_START'}
+EV_CONTEO = {'CHALLENGE_START'}  # desde aquí los resultados pueden contar y publicarse
 EV_FIN    = {'CHALLENGE_END', 'MI_END'}
 EV_NIVEL  = {'LEVEL_START', 'LEVEL_END'}       # cancelan la ventana abierta sin publicar
 
@@ -200,15 +201,26 @@ class DecisorMI:
         self.umbral, self.k, self.span_s = umbral, k, span_s
         self.retardo_s = retardo_s      # el historial debe empezar al menos este tiempo después del marcador
         self.activo = False
+        self.conteo_habilitado = False
         self.decidido = False
 
     def iniciar(self, t):
         self.activo, self.decidido = True, False
+        self.conteo_habilitado = False
         self.t_ini, self.consec, self.p = t + self.retardo_s, 0, 0.0
+
+    def habilitar_conteo(self, t):
+        """Habilita la decisión desde CHALLENGE_START. Solo exige que t_fin sea posterior."""
+        if not self.activo:
+            return
+        self.conteo_habilitado = True
+        self.t_conteo = t
+        self.consec = 0
+        self.decidido = False
 
     def cancelar(self):
         """Cierra la ventana sin publicar nada (cambio de nivel)."""
-        self.activo = self.decidido = False
+        self.activo = self.conteo_habilitado = self.decidido = False
 
     @property
     def evaluando(self):
@@ -218,8 +230,10 @@ class DecisorMI:
         """Llamar con cada cuadro nuevo. Devuelve (1, p) al decidir éxito; si no, None."""
         if not self.evaluando:
             return None
-        if t_fin - self.span_s < self.t_ini:
-            return None   # el historial aún incluye muestras anteriores al inicio de la ventana
+        # Opción alternativa: la ventana puede contener EEG anterior a la bandera;
+        # basta con que su timestamp final sea posterior a CHALLENGE_START.
+        if not self.conteo_habilitado or t_fin < self.t_conteo:
+            return None
         self.p = p
         self.consec = self.consec + 1 if p >= self.umbral else 0
         if self.consec >= self.k:
@@ -228,10 +242,12 @@ class DecisorMI:
         return None
 
     def terminar(self):
-        """Fin de ventana: devuelve (0, p) si no hubo éxito; si no, None. Cierra la ventana."""
-        res = (0, self.p) if self.activo and not self.decidido else None
+        """Cierra la ventana sin publicar fallos; el juego controla el tiempo agotado."""
         self.activo = False
-        return res
+        self.conteo_habilitado = False
+        self.decidido = False
+        self.consec = 0
+        return None
 
 
 # ─── Adquisición: solo encola muestras con su timestamp ───────────────────────
@@ -375,6 +391,20 @@ class VentanaEEG(QtWidgets.QMainWindow):
             y = self.filtro.process(x)                               # filtro causal 8-30 Hz (modelo)
             for t_fin, p in self.extractor.procesar(y, ts, self.decisor.evaluando):
                 if p is not None:
+                    # Imprimir P(MI) cada 0.1 s desde CLASSIFICATION_START.
+                    # Antes de WAITING solo se informa; no se cuenta ni se publica.
+                    supera_umbral = p >= self.decisor.umbral
+                    estado = ("CONTANDO" if self.decisor.conteo_habilitado
+                              else "SOLO CLASIFICANDO")
+                    print(
+                        f'[MI ONLINE] p(MI)={p:.4f} | '
+                        f'umbral={self.decisor.umbral:.4f} | '
+                        f'MI={supera_umbral} | {estado}',
+                        flush=True,
+                    )
+
+                    # El decisor solo cuenta y publica después de CHALLENGE_START,
+                    # que corresponde al estado WAITING del juego.
                     res = self.decisor.actualizar(t_fin, p)
                     if res:
                         self._publicar(*res)
@@ -406,13 +436,21 @@ class VentanaEEG(QtWidgets.QMainWindow):
         listos = [p for p in self.pend if p[0] <= self.t_ult]
         self.pend = [p for p in self.pend if p[0] > self.t_ult]
         for t, nombre in listos:
-            if nombre in EV_INICIO:      # abre la ventana de clasificación
+            # Diagnóstico visible para confirmar qué marcador procesa este proceso.
+            print(f'[MI MARKER] recibido={nombre!r}', flush=True)
+
+            if nombre in EV_INICIO:      # activa cálculo e impresión cada 0.1 s
                 self.decisor.iniciar(t)
-            elif nombre in EV_FIN:       # fin de la ventana: si no hubo éxito, fallo
-                res = self.decisor.terminar()
-                if res:
-                    self._publicar(*res)
-            elif nombre in EV_NIVEL:     # inicio/fin de nivel: se descarta cualquier ventana abierta
+                print('[MI] Clasificación activada | SOLO CLASIFICANDO', flush=True)
+            elif nombre in EV_CONTEO:    # CHALLENGE_START: el juego ya está en WAITING
+                self.decisor.habilitar_conteo(t)
+                if self.decisor.conteo_habilitado:
+                    print('[MI] CHALLENGE_START procesado | CONTANDO 0/5', flush=True)
+                else:
+                    print('[MI] CHALLENGE_START ignorado: clasificación no activa', flush=True)
+            elif nombre in EV_FIN:       # cierra sin publicar clase 0
+                self.decisor.terminar()
+            elif nombre in EV_NIVEL:     # descarta cualquier ventana abierta
                 self.decisor.cancelar()
 
     def _publicar(self, clase, p):

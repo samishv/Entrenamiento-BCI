@@ -69,8 +69,8 @@ FPS = 60                            # Cuadros por segundo del juego
 
 # ===== TIEMPO PARA PULSAR (segundos) =====
 LEVEL_TIME_LIMITS = {               # {id_nivel: segundos}
-    1: 20,
-    2: 1,
+    1: 10,
+    2: 5,
 }
 DEFAULT_LEVEL_TIME_LIMIT = 2        # Tiempo para los niveles que no estén en LEVEL_TIME_LIMITS
 
@@ -141,7 +141,7 @@ STAGE_BASELINE_END = "HIDDEN"       # "HIDDEN": el baseline termina cuando el cu
 
 # ===== MARCADORES LSL PARA SINCRONIZACION EEG =====
 LSL_MARKERS_ENABLED = True
-LSL_MARKERS_PRINT = False              # True: muestra banderas en consola; False: las envia sin imprimir
+LSL_MARKERS_PRINT = False             # True: muestra banderas en consola; False: las envia sin imprimir
 LSL_MARKER_STREAM_NAME = "Rappingu_Markers"
 LSL_MARKER_STREAM_TYPE = "Markers"
 LSL_MARKER_SOURCE_ID = "rappingu-game-markers-v1"
@@ -156,7 +156,7 @@ BCI_MODELO = os.path.join("modelos", r"C:\Users\lrl13\OneDrive - Instituto Polit
 BCI_EEG_STREAM = "streamTEST"       # nombre del stream LSL del Unicorn
 BCI_RETARDO_INICIO_S = 0.0          # s tras CLASSIFICATION_START antes de evaluar (ese marcador cae ~4.8 s antes del beep de la tarea)
 BCI_UMBRAL = None                   # None = umbral guardado en el .joblib (0.5)
-BCI_K_CONSEC = None                 # None = valor por defecto del decodificador (3 cuadros consecutivos de 100 ms)
+BCI_K_CONSEC = 5                    # 5 cuadros consecutivos de 100 ms para validar MI
 BCI_PRINT = True                    # Muestra en consola los resultados recibidos del decodificador
 
 # ===== BEEP DE INICIO DE TAREA =====
@@ -200,7 +200,7 @@ class Game:
         pygame.init()
         self._init_beep()
         self.running, self.playing = True, False
-        pygame.display.set_caption("Interfaz Gamificada - Rappingu")
+        pygame.display.set_caption("Interfaz Gamificada ONLINE - Rappingu")
         
         window_icon_path = os.path.join("data","images","menu","icon_window.png")
         window_icon = pygame.image.load(window_icon_path)
@@ -1510,6 +1510,11 @@ class Game:
                 self.time_left = self.time_limit
                 self.last_time = pygame.time.get_ticks()
 
+                # Inicio real del desafío: la mano comienza a mostrarse y suena el beep.
+                # Desde esta bandera el decodificador puede contar y enviar resultados.
+                self.send_marker("CHALLENGE_START", challenge=self.stop_index + 1)
+                self.play_beep()
+
         if self.state in (self.WAITING, self.WIN) or (self.state == self.GAME_OVER and self.go_phase == "STOP"):
             move_x = 0
         elif self.state == self.RESOLVED:
@@ -1801,7 +1806,7 @@ class Game:
         line = (f"[nivel {self._stage_level_time():7.2f} s] {new_stage:<9} inicia {label} "
                 f"| {old_stage} duro {duration:.2f} s")
 
-        if new_stage == "TAREA" and self.play_beep():
+        if new_stage == "TAREA":
             line += f" | BEEP {BEEP_FREQ_HZ} Hz, {BEEP_DURATION_S} s"
         self._stage_print(line)
 
