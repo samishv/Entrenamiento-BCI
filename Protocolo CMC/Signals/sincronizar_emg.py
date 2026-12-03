@@ -21,8 +21,8 @@ import numpy as np
 from scipy import signal
 
 # ─── Parámetros editables ────────────────────────────────────────────────────
-ARCHIVO_NPZ = r"Protocolo CMC\Signals\SV1\D0_B1_recortado.npz"
-ARCHIVO_EMT = r"Protocolo CMC\Signals\SV1\D0_B1.emt"
+ARCHIVO_NPZ = r"Protocolo CMC\Signals\SV3\D0_B2_recortado.npz"
+ARCHIVO_EMT = r"Protocolo CMC\Signals\SV3\D0_B2.emt"
 FS_EMG = 1000
 COLUMNAS_EMG = None
 NOMBRES_EMG = ["EMG1", "EMG2", "EMG3"]

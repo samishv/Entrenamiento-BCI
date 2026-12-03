@@ -31,7 +31,7 @@ MARCAS_INICIO = ('sync_pre_instr', 'sync_pre_start', 'block_start')
 MARCAS_FIN = ('block_end', 'sync_post_end', 'block_abort')
 
 # ─── Parámetros editables ────────────────────────────────────────────────────
-ARCHIVO_XDF = r"Protocolo CMC\Signals\SV1\D0_B1.xdf"
+ARCHIVO_XDF = r"Protocolo CMC\Signals\SV3\D0_B2.xdf"
 EEG_STREAM = r"streamTEST"
 INDICES = [0, 1, 2, 3, 4, 5, 7]
 MARGEN = 5.0

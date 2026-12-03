@@ -12,10 +12,12 @@ from CMC_Coherencia import calcula_cmc
 import matplotlib.pyplot as plt
 
 
-res = calcula_cmc(r"C:\Users\lrl13\OneDrive - Instituto Politecnico Nacional\TT1\Entrenamiento-BCI\Protocolo CMC\Signals\SK1\D0_B1_sync.npz",
+res = calcula_cmc(r"C:\Users\lrl13\OneDrive - Instituto Politecnico Nacional\TT1\Entrenamiento-BCI\Protocolo CMC\Signals\SV1\D0_B1_sync.npz",
                   metodo_espectro='Multitaper',
-                  usar_instar=True ,
+                  usar_instar=False ,
                   usar_laplaciano=True,
                   electrodo_lateral='C3',
+                  add_start=2.0,
+                  add_end=0.0,
                   modo_grafica='ambas')   # 'separadas' | 'superpuestas' | 'ambas' | None
 plt.show()

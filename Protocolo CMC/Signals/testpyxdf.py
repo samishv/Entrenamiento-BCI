@@ -2,7 +2,7 @@ import sys
 import numpy as np
 import matplotlib.pyplot as plt
 
-d = np.load(r"Protocolo CMC\Signals\SV1\D0_B1_sync.npz")
+d = np.load(r"Protocolo CMC\Signals\SV3\D0_B2_sync.npz")
 
 mk_t, mk_l = d['mk_t'], d['mk_label']
 tiene_emg = 'emg' in d.files
