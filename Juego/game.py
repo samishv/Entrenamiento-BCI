@@ -129,7 +129,7 @@ PROGRESS_MSG_INTERVALS = [                                              # Pantal
 DEVICE_NAME = "ESP32-DRV2605"
 CHAR_WRITE_UUID = "abcd1234-ab12-cd34-ef56-abcdef123456"
 CHAR_NOTIFY_UUID = "abcd1234-ab12-cd34-ef56-abcdef123457"
-INTENSIDAD_ARIADNE = 150            # Intensidad de la vibración
+INTENSIDAD_ARIADNE = 50            # Intensidad de la vibración
 DELAY_ARIADNE = 200                 # Duración / retardo de la vibración (ms)
 BLE_SCAN_TIMEOUT = 10               # Segundos buscando el dispositivo
 
@@ -661,6 +661,7 @@ class Game:
         if not self.bluetooth_enabled or self.ble_client is None:
             return
         cmd = f"{intensity},{delay_ms}"
+        print(f"[ESP32] Enviando comando: {cmd}")
         asyncio.run_coroutine_threadsafe(
             self.ble_client.write_gatt_char(CHAR_WRITE_UUID, cmd.encode()),
             self.ble_loop
@@ -676,6 +677,7 @@ class Game:
         if device is None:
             print("ESP32 no encontrado")
             return
+        print("ESP32 encontrado")
         async with BleakClient(device) as client:
             self.ble_client = client
             await client.start_notify(CHAR_NOTIFY_UUID, self._on_notify)

@@ -12,4 +12,4 @@ while g.running:
         g.curr_menu = g.main_menu
 
 g.detener_bci()
-pygame.quit()
+pygame.quit()    
