@@ -159,6 +159,7 @@ CHALLENGE_START_MARKER_DELAY_S = 1.4  # Segundos tras el beep para enviar CHALLE
 BCI_UMBRAL = 0.75 #None                   # None = umbral guardado en el .joblib (0.5)(0.75)
 BCI_K_CONSEC = 10                    # 5 cuadros consecutivos de 100 ms para validar MI
 BCI_PRINT = True                    # Muestra en consola los resultados recibidos del decodificador
+BCI_VERBOSE = 2
 
 # ===== BEEP DE INICIO DE TAREA =====
 BEEP_ENABLED = True
@@ -774,7 +775,7 @@ class Game:
         bci = BCIProceso(
             os.path.join(base, BCI_SCRIPT), os.path.join(base, BCI_MODELO),
             BCI_EEG_STREAM, LSL_MARKER_STREAM_NAME,
-            retardo_s=BCI_RETARDO_INICIO_S, umbral=BCI_UMBRAL, k_consec=BCI_K_CONSEC, log=print,
+            retardo_s=BCI_RETARDO_INICIO_S, umbral=BCI_UMBRAL, k_consec=BCI_K_CONSEC, log=print,verbose=BCI_VERBOSE
         )
         if bci.iniciar():
             self.bci = bci

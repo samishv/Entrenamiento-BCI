@@ -272,9 +272,11 @@ class EEGConGrafica(EEGAcquisitionManager):
 
 # ─── Ventana principal ────────────────────────────────────────────────────────
 class VentanaEEG(QtWidgets.QMainWindow):
-    def __init__(self, stream_name, modelo_path, marker_name=None, umbral=None, k=K_CONSEC, retardo=0.0):
+    def __init__(self, stream_name, modelo_path, marker_name=None, umbral=None, k=K_CONSEC, 
+                 retardo=0.0, verbose=1):
         super().__init__()
         self.stream_name = stream_name
+        self.verbose = verbose
         self.eeg = EEGConGrafica()
 
         # Modelo y procesamiento en línea (todo viene del paquete .joblib)
@@ -396,12 +398,13 @@ class VentanaEEG(QtWidgets.QMainWindow):
                     supera_umbral = p >= self.decisor.umbral
                     estado = ("CONTANDO" if self.decisor.conteo_habilitado
                               else "SOLO CLASIFICANDO")
-                    print(
-                        f'[MI ONLINE] p(MI)={p:.4f} | '
-                        f'umbral={self.decisor.umbral:.4f} | '
-                        f'MI={supera_umbral} | {estado}',
-                        flush=True,
-                    )
+                    if self.verbose >= 2:
+                        print(
+                            f'[MI ONLINE] p(MI)={p:.4f} | '
+                            f'umbral={self.decisor.umbral:.4f} | '
+                            f'MI={supera_umbral} | {estado}',
+                            flush=True,
+                        )
 
                     # El decisor solo cuenta y publica después de CHALLENGE_START,
                     # que corresponde al estado WAITING del juego.
@@ -437,7 +440,8 @@ class VentanaEEG(QtWidgets.QMainWindow):
         self.pend = [p for p in self.pend if p[0] > self.t_ult]
         for t, nombre in listos:
             # Diagnóstico visible para confirmar qué marcador procesa este proceso.
-            print(f'[MI MARKER] recibido={nombre!r}', flush=True)
+            if self.verbose >= 2:
+                print(f'[MI MARKER] recibido={nombre!r}', flush=True)
 
             if nombre in EV_INICIO:      # activa cálculo e impresión cada 0.1 s
                 self.decisor.iniciar(t)
@@ -445,7 +449,8 @@ class VentanaEEG(QtWidgets.QMainWindow):
             elif nombre in EV_CONTEO:    # CHALLENGE_START: el juego ya está en WAITING
                 self.decisor.habilitar_conteo(t)
                 if self.decisor.conteo_habilitado:
-                    print('[MI] CHALLENGE_START procesado | CONTANDO 0/5', flush=True)
+                    if self.verbose >= 1:
+                        print('[MI] CHALLENGE_START procesado | CONTANDO 0/5', flush=True)
                 else:
                     print('[MI] CHALLENGE_START ignorado: clasificación no activa', flush=True)
             elif nombre in EV_FIN:       # cierra sin publicar clase 0
@@ -455,7 +460,8 @@ class VentanaEEG(QtWidgets.QMainWindow):
 
     def _publicar(self, clase, p):
         self.out.push_sample([float(clase), float(p)])
-        print(f'[MI] {"EXITO" if clase else "FALLO"}  p(MI)={p:.2f}')
+        if self.verbose >= 1:
+            print(f'[MI] {"EXITO" if clase else "FALLO"}  p(MI)={p:.2f}')
 
     def closeEvent(self, event):
         self.timer.stop()
@@ -477,9 +483,11 @@ if __name__ == '__main__':
     ap.add_argument('--k', type=int, default=K_CONSEC, help="cuadros consecutivos para decidir")
     ap.add_argument('--retardo', type=float, default=0.0,
                     help="s tras el marcador de inicio antes de que el historial pueda empezar a evaluarse")
+    ap.add_argument('--verbose', type=int, choices=[0, 1, 2], default=1,
+                    help='0=silencioso, 1=eventos importantes, 2=debug completo')
     args = ap.parse_args()
 
     app = QtWidgets.QApplication(sys.argv[:1])
-    win = VentanaEEG(args.stream, args.modelo, args.marcadores, args.umbral, args.k, args.retardo)
+    win = VentanaEEG(args.stream, args.modelo, args.marcadores, args.umbral, args.k, args.retardo, args.verbose)
     win.show()
     sys.exit(app.exec_())

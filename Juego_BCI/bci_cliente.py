@@ -27,7 +27,7 @@ NOMBRE_STREAM_PRED = 'MI_pred'
 
 class BCIProceso:
     def __init__(self, script, modelo, stream_eeg, stream_marcadores,
-                 retardo_s=0.0, umbral=None, k_consec=None, log=print):
+                 retardo_s=0.0, umbral=None, k_consec=None, log=print, verbose=1):
         self.script = os.path.abspath(script)
         self.modelo = os.path.abspath(modelo)
         self.stream_eeg = stream_eeg
@@ -36,6 +36,7 @@ class BCIProceso:
         self.umbral = umbral
         self.k_consec = k_consec
         self.log = log
+        self.verbose = verbose
         self.proc = None
         self._cola = queue.Queue()
         self._parar = threading.Event()
@@ -59,6 +60,8 @@ class BCIProceso:
             cmd += ['--umbral', str(self.umbral)]
         if self.k_consec is not None:
             cmd += ['--k', str(self.k_consec)]
+        cmd += ['--verbose', str(self.verbose)]
+
         try:
             # cwd = carpeta del script, para que encuentre eeg_uhb
             self.proc = subprocess.Popen(cmd, cwd=os.path.dirname(self.script))
