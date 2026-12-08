@@ -20,7 +20,8 @@ import threading
 try:
     from pylsl import StreamInlet, resolve_byprop
 except ImportError:
-    StreamInlet = resolve_byprop = None
+    StreamInlet = None
+    resolve_byprop = None
 
 NOMBRE_STREAM_PRED = 'MI_pred'
 

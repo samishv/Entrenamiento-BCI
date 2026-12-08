@@ -1565,7 +1565,7 @@ class Game:
                 self.pending_challenge_number = self.stop_index + 1
                 self.pending_challenge_marker_time = pygame.time.get_ticks() + int(CHALLENGE_START_MARKER_DELAY_S * 1000)
 
-                self.play_beep()
+                #self.play_beep()
 
         if self.state in (self.WAITING, self.WIN) or (self.state == self.GAME_OVER and self.go_phase == "STOP"):
             move_x = 0
