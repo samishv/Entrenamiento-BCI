@@ -59,7 +59,7 @@ os.environ.pop("SDL_VIDEO_CENTERED", None)
 # ===== JUGABILIDAD =====
 AUTO_SPEED = 1                      # Velocidad del autorun (px por frame) ERA 2
 FAIL_RETURN_SPEED = 1               # Velocidad del autorun mientras el jugador se recupera de un fallo ERA 1.2
-TOTAL_CHALLENGES = 10               # Cantidad de desafíos (globos) por nivel
+TOTAL_CHALLENGES = 5               # Cantidad de desafíos (globos) por nivel
 FIRST_STOP_TILE = 38                # Tile donde se detiene el jugador en el primer desafío
 CHALLENGE_SPACING_TILES = 60        # Distancia (en tiles) entre un desafío y el siguiente
 MAX_PRESSES = 1                     # Pulsaciones necesarias para reventar un globo
@@ -72,7 +72,7 @@ LEVEL_TIME_LIMITS = {               # {id_nivel: segundos}
     1: 10,
     2: 5,
 }
-DEFAULT_LEVEL_TIME_LIMIT = 2        # Tiempo para los niveles que no estén en LEVEL_TIME_LIMITS
+DEFAULT_LEVEL_TIME_LIMIT = 5        # Tiempo para los niveles que no estén en LEVEL_TIME_LIMITS
 
 # ===== COLORES DEL JUGADOR =====
 PLAYER_COLOR_PALETTES = {
@@ -130,7 +130,7 @@ PROGRESS_MSG_INTERVALS = [                                              # Pantal
 DEVICE_NAME = "ESP32-DRV2605"
 CHAR_WRITE_UUID = "abcd1234-ab12-cd34-ef56-abcdef123456"
 CHAR_NOTIFY_UUID = "abcd1234-ab12-cd34-ef56-abcdef123457"
-INTENSIDAD_ARIADNE = 150            # Intensidad de la vibración
+INTENSIDAD_ARIADNE = 50            # Intensidad de la vibración
 DELAY_ARIADNE = 200                 # Duración / retardo de la vibración (ms)
 BLE_SCAN_TIMEOUT = 10               # Segundos buscando el dispositivo
 
@@ -152,11 +152,12 @@ LSL_MARKER_SOURCE_ID = "rappingu-game-markers-v1"
 # El EEG (stream BCI_EEG_STREAM) llega directamente del Unicorn, no pasa por el juego.
 USAR_BCI = True                     # True: el globo revienta con la clasificación exitosa; False: con la tecla ESPACIO (modo original)
 BCI_SCRIPT = "bci_mi_online_integrated.py"                                   # ruta absoluta, o relativa a la carpeta del juego
-BCI_MODELO = os.path.join("modelos", r"C:\Users\lrl13\OneDrive - Instituto Politecnico Nacional\TT1\Entrenamiento-BCI\Protocolo ERD_ERS\modelos_mi_finales\modelo_mi_SK1_logreg_combinado_reducido.joblib")   # paquete .joblib del participante
+BCI_MODELO = os.path.join("modelos", r"C:\Users\lipsp\Documents\GitHub\Entrenamiento-BCI\Protocolo ERD_ERS\modelos_mi_finales\modelo_mi_SV3_logreg_combinado_reducido.joblib")   # paquete .joblib del participante
 BCI_EEG_STREAM = "streamTEST"       # nombre del stream LSL del Unicorn
 BCI_RETARDO_INICIO_S = 0.0          # s tras CLASSIFICATION_START antes de evaluar (ese marcador cae ~4.8 s antes del beep de la tarea)
-BCI_UMBRAL = None                   # None = umbral guardado en el .joblib (0.5)
-BCI_K_CONSEC = 5                    # 5 cuadros consecutivos de 100 ms para validar MI
+CHALLENGE_START_MARKER_DELAY_S = 1.4  # Segundos tras el beep para enviar CHALLENGE_START
+BCI_UMBRAL = 0.75 #None                   # None = umbral guardado en el .joblib (0.5)(0.75)
+BCI_K_CONSEC = 10                    # 5 cuadros consecutivos de 100 ms para validar MI
 BCI_PRINT = True                    # Muestra en consola los resultados recibidos del decodificador
 
 # ===== BEEP DE INICIO DE TAREA =====
@@ -1076,6 +1077,9 @@ class Game:
 
         # self.bg_speed_current = 0.0
 
+        self.pending_challenge_marker_time = None
+        self.pending_challenge_number = None
+
         self._stage_reset()
 
     # =========================================================================
@@ -1173,6 +1177,7 @@ class Game:
             self._finish_escape_jump()
             self._update_game_over_walk()
             self._update_waiting_timer()
+            self._update_pending_challenge_marker()
 
             # ===== ANIMACIONES DE LOS DESAFÍOS =====
             self._update_balloon_pops(frame_dt)
@@ -1512,7 +1517,11 @@ class Game:
 
                 # Inicio real del desafío: la mano comienza a mostrarse y suena el beep.
                 # Desde esta bandera el decodificador puede contar y enviar resultados.
-                self.send_marker("CHALLENGE_START", challenge=self.stop_index + 1)
+                # Reemplaza esto:
+                self.play_beep()
+                self.pending_challenge_number = self.stop_index + 1
+                self.pending_challenge_marker_time = pygame.time.get_ticks() + int(CHALLENGE_START_MARKER_DELAY_S * 1000)
+
                 self.play_beep()
 
         if self.state in (self.WAITING, self.WIN) or (self.state == self.GAME_OVER and self.go_phase == "STOP"):
@@ -1611,6 +1620,21 @@ class Game:
             self.escape_target_y = None
 
         self.advance_stop()
+
+    def _update_pending_challenge_marker(self):
+        if self.pending_challenge_marker_time is None:
+            return
+
+        # Si el desafío ya terminó o falló antes de los 1.4 s, se cancela
+        if self.state != self.WAITING:
+            self.pending_challenge_marker_time = None
+            self.pending_challenge_number = None
+            return
+
+        if pygame.time.get_ticks() >= self.pending_challenge_marker_time:
+            self.send_marker("CHALLENGE_START", challenge=self.pending_challenge_number)
+            self.pending_challenge_marker_time = None
+            self.pending_challenge_number = None
 
     def _check_win(self):
         if self.state in (self.GAME_OVER, self.WIN):
