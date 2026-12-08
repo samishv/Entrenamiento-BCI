@@ -281,7 +281,8 @@ class ConfigMenu(Menu):
     COLOR_PREVIEW_SCALE = 2.0
     HAND_PREVIEW_SCALE = 1.0
     ARIADNE_PREVIEW_SCALE = 1.0
-    HAND_RIGHT_PREVIEW_FOLDER = os.path.join("data", "images", "entities", "hand")
+    HAND_RIGHT_PREVIEW_FOLDER = os.path.join("data", "images", "entities", "hand_right")
+    HAND_ZERO_PREVIEW_FOLDER = os.path.join("data", "images", "entities", "hand_zero")
     HAND_LEFT_PREVIEW_FOLDER = os.path.join("data", "images", "entities", "hand_left")
     ARIADNE_PREVIEW_FOLDER = os.path.join("data", "images", "entities", "disp_vib")
     ARIADNE_OFF_IMAGE_PATH = os.path.join("data", "images", "menu", "disp_vib_off.png")
@@ -305,6 +306,7 @@ class ConfigMenu(Menu):
         self.preview_external_frames_loaded = False
         self.preview_hand_right_frames = []
         self.preview_hand_left_frames = []
+        self.preview_hand_zero_frames = [] 
         self.preview_ariadne_frames = []
         self.preview_ariadne_off_frames = []
 
@@ -394,6 +396,7 @@ class ConfigMenu(Menu):
             return
         self.preview_hand_right_frames = self._load_preview_folder(self.HAND_RIGHT_PREVIEW_FOLDER)
         self.preview_hand_left_frames = self._load_preview_folder(self.HAND_LEFT_PREVIEW_FOLDER)
+        self.preview_hand_zero_frames = self._load_preview_folder(self.HAND_ZERO_PREVIEW_FOLDER)
         self.preview_ariadne_frames = self._load_preview_folder(self.ARIADNE_PREVIEW_FOLDER)
         try:
             ariadne_off_image = pygame.image.load(self.ARIADNE_OFF_IMAGE_PATH).convert_alpha()
@@ -420,6 +423,9 @@ class ConfigMenu(Menu):
             if self.game.hand_mode == "ZURDO":
                 animation_key = ("MODO", "ZURDO")
                 frames = self.preview_hand_left_frames
+            elif self.game.hand_mode == "SIN MANO":
+                animation_key = ("MODO", "SIN MANO")
+                frames = self.preview_hand_zero_frames
             else:
                 animation_key = ("MODO", "DIESTRO")
                 frames = self.preview_hand_right_frames
@@ -543,8 +549,10 @@ class ConfigMenu(Menu):
                 self.game.bluetooth_enabled = not self.game.bluetooth_enabled
                 
         elif self.state == "MODO":
-            if (self.game.LEFT_KEY or self.game.RIGHT_KEY or self.game.START_KEY):
-                self.game.toggle_hand_mode()
+            if self.game.RIGHT_KEY or self.game.START_KEY:
+                self.game.toggle_hand_mode(1)
+            elif self.game.LEFT_KEY:
+                self.game.toggle_hand_mode(-1)
                 
         elif self.state == "COLOR":
             if self.game.RIGHT_KEY or self.game.START_KEY:

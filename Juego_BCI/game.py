@@ -57,15 +57,15 @@ os.environ.pop("SDL_VIDEO_CENTERED", None)
 # =============================================================================
 
 # ===== JUGABILIDAD =====
-AUTO_SPEED = 1                      # Velocidad del autorun (px por frame) ERA 2
-FAIL_RETURN_SPEED = 1               # Velocidad del autorun mientras el jugador se recupera de un fallo ERA 1.2
-TOTAL_CHALLENGES = 5               # Cantidad de desafíos (globos) por nivel
-FIRST_STOP_TILE = 38                # Tile donde se detiene el jugador en el primer desafío
-CHALLENGE_SPACING_TILES = 60        # Distancia (en tiles) entre un desafío y el siguiente
-MAX_PRESSES = 1                     # Pulsaciones necesarias para reventar un globo
-MAX_LIVES = 3                       # Vidas por partida
-MAX_SCORE_PER_CHALLENGE = 100       # Puntos máximos por desafío (bajan conforme pasa el tiempo)
-FPS = 60                            # Cuadros por segundo del juego
+AUTO_SPEED = 1                                                  # Velocidad del autorun (px por frame) ERA 2
+FAIL_RETURN_SPEED = 1                                           # Velocidad del autorun mientras el jugador se recupera de un fallo ERA 1.2
+TOTAL_CHALLENGES = 5                                            # Cantidad de desafíos (globos) por nivel
+FIRST_STOP_TILE = 38                                            # Tile donde se detiene el jugador en el primer desafío
+CHALLENGE_SPACING_TILES = 60                                    # Distancia (en tiles) entre un desafío y el siguiente
+MAX_PRESSES = 1                                                 # Pulsaciones necesarias para reventar un globo
+MAX_LIVES = 3                                                   # Vidas por partida
+MAX_SCORE_PER_CHALLENGE = math.ceil(1000 / TOTAL_CHALLENGES)    # Puntos máximos por desafío (bajan conforme pasa el tiempo)
+FPS = 60                                                        # Cuadros por segundo del juego
 
 # ===== TIEMPO PARA PULSAR (segundos) =====
 LEVEL_TIME_LIMITS = {               # {id_nivel: segundos}
@@ -807,6 +807,32 @@ class Game:
         (101, 141, 120), 
     )
 
+    HAND_MODES = ("DIESTRO", "ZURDO", "SIN MANO")
+
+    def _get_hand_folder(self):
+        if self.hand_mode == "ZURDO":
+            return "entities/hand_left"
+        elif self.hand_mode == "SIN MANO":
+            return "entities/hand_zero"
+        return "entities/hand_right"
+
+    def set_hand_mode(self, mode):
+        """Cambia el modo de mano y vuelve a cargar las imágenes correspondientes."""
+        mode = mode.upper()
+        if mode not in self.HAND_MODES:
+            raise ValueError("El modo debe ser DIESTRO, ZURDO o SIN MANO")
+
+        self.hand_mode = mode
+        self.assets["hand"] = load_images(self._get_hand_folder())
+        self.hand_frames = self.assets["hand"]
+        self._hand_restart()
+
+    def toggle_hand_mode(self, step=1):
+        """Avanza o retrocede entre DIESTRO -> ZURDO -> SIN MANO."""
+        idx = self.HAND_MODES.index(self.hand_mode) if self.hand_mode in self.HAND_MODES else 0
+        next_mode = self.HAND_MODES[(idx + step) % len(self.HAND_MODES)]
+        self.set_hand_mode(next_mode)
+
     PLAYER_ANIMATIONS = (("run", 5), ("idle", 16), ("jump", 5))
 
     def _recolor_player_image(self, original_image, color_name):
@@ -850,21 +876,37 @@ class Game:
         return PLAYER_COLOR_PALETTES[self.player_color][1]
 
     def _get_hand_folder(self):
-        return "entities/hand_left" if self.hand_mode == "ZURDO" else "entities/hand"
+        if self.hand_mode == "ZURDO":
+            return "entities/hand_left"
+        elif self.hand_mode == "SIN MANO":
+            return "entities/hand_zero"
+        return "entities/hand_right"
 
     def set_hand_mode(self, mode):
         """Cambia el modo de mano y vuelve a cargar las imágenes correspondientes."""
         mode = mode.upper()
-        if mode not in ("DIESTRO", "ZURDO"):
-            raise ValueError("El modo debe ser DIESTRO o ZURDO")
+        if mode not in self.HAND_MODES:
+            raise ValueError("El modo debe ser DIESTRO, ZURDO o SIN MANO")
+
+        self.hand_mode = mode
+        if self.hand_mode == "SIN MANO":
+            self.assets["hand"] = []
+        else:
+            self.assets["hand"] = load_images(self._get_hand_folder())
+
+        self.hand_frames = self.assets["hand"]
+        self._hand_restart()
 
         self.hand_mode = mode
         self.assets["hand"] = load_images(self._get_hand_folder())
         self.hand_frames = self.assets["hand"]
         self._hand_restart()
 
-    def toggle_hand_mode(self):
-        self.set_hand_mode("ZURDO" if self.hand_mode == "DIESTRO" else "DIESTRO")
+    def toggle_hand_mode(self, step=1):
+        """Avanza o retrocede entre DIESTRO -> ZURDO -> SIN MANO."""
+        idx = self.HAND_MODES.index(self.hand_mode) if self.hand_mode in self.HAND_MODES else 0
+        next_mode = self.HAND_MODES[(idx + step) % len(self.HAND_MODES)]
+        self.set_hand_mode(next_mode)
 
     # =========================================================================
     # TEMA DE NIVEL Y FONDO PARALLAX
