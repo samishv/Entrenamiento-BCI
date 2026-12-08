@@ -246,7 +246,7 @@ def calcula_cmc(
     usar_laplaciano=True,             # True: Laplaciano del electrodo lateral | False: 7 canales EEG
     electrodo_lateral="C3",           # 'C3' | 'C4' (contralateral)
     add_start=0.0, add_end=0.0,       # desplazamientos del recorte [s]
-    rectificar_emg=True,
+    rectificar_emg=False,
     epoch_dur=None, epoch_overlap=None,
     mt_bandwidth=3.0,
     fmin=5.0, fmax=45.0,
