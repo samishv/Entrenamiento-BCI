@@ -432,7 +432,10 @@ class ConfigMenu(Menu):
             return (animation_key, frames, self.HAND_PREVIEW_FRAME_MS, self.HAND_PREVIEW_SCALE,)
 
         if self.preview_state == "BT":
-            if self.game.bluetooth_enabled:
+            if getattr(self.game, "ble_status", "OFF") in (
+                "CONNECTING",
+                "CONNECTED"
+            ):
                 animation_key = ("BT", "ON")
                 frames = self.preview_ariadne_frames
                 frame_duration_ms = self.ARIADNE_PREVIEW_FRAME_MS
@@ -489,9 +492,23 @@ class ConfigMenu(Menu):
 
     def _draw_bt_switch(self, x, y):
         """Dibuja ARIADNE junto con su estado ON/OFF."""
-        enabled = self.game.bluetooth_enabled
-        text_str = "ON" if enabled else "OFF"
-        box_color = (0, 200, 80) if enabled else (0, 0, 0)
+        status = getattr(self.game, "ble_status", "OFF")
+
+        if status == "CONNECTED":
+            text_str = "ON"
+            box_color = (0, 200, 80)
+
+        elif status == "CONNECTING":
+            text_str = "..."
+            box_color = (220, 150, 0)
+
+        elif status == "ERROR":
+            text_str = "ERROR"
+            box_color = (200, 40, 40)
+
+        else:
+            text_str = "OFF"
+            box_color = (0, 0, 0)
 
         label = self.game.render_bitmap_text_surface("ARIADNE", self.game.bitmap_font_white, spacing=self.game.bitmap_spacing)
         switch_text = self.game.render_bitmap_text_surface(text_str, self.game.bitmap_font_white, spacing=self.game.bitmap_spacing)
@@ -545,8 +562,22 @@ class ConfigMenu(Menu):
             self.state = options[(current_index - 1) % len(options)]
 
         if self.state == "BT":
-            if (self.game.LEFT_KEY or self.game.RIGHT_KEY or self.game.START_KEY):
-                self.game.bluetooth_enabled = not self.game.bluetooth_enabled
+            if (
+                self.game.LEFT_KEY
+                or self.game.RIGHT_KEY
+                or self.game.START_KEY
+            ):
+                new_state = not self.game.bluetooth_enabled
+                self.game.bluetooth_enabled = new_state
+
+                if new_state:
+                    # Empieza a buscar/conectar desde el menú.
+                    # Cuando conecte, enviará una vibración de prueba.
+                    self.game.start_ble_if_needed(
+                        test_vibration=True
+                    )
+                else:
+                    self.game.stop_ble()
                 
         elif self.state == "MODO":
             if self.game.RIGHT_KEY or self.game.START_KEY:

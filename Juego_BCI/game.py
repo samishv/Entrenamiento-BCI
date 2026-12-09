@@ -275,10 +275,17 @@ class Game:
         self.clock_frames = self.assets["clock"]
 
         # ===== BLE =====
-        self.bluetooth_enabled = False   # el menú lo togglea
-        self.ble_client = None           # BleakClient activo
-        self.ble_loop = None             # loop asyncio del hilo BLE
+        self.bluetooth_enabled = False
+        self.ble_client = None
+        self.ble_loop = None
         self.ble_thread = None
+
+        # Estados visibles desde el menú
+        self.ble_status = "OFF"       # OFF, CONNECTING, CONNECTED, ERROR
+        self.ble_error = None
+
+        # Evita lanzar varios hilos simultáneamente
+        self.ble_lock = threading.Lock()
 
         # ===== MARCADORES LSL =====
         self.marker_outlet = None
@@ -664,44 +671,202 @@ class Game:
     # =========================================================================
     # BLUETOOTH (ESP32)
     # =========================================================================
-    def start_ble_if_needed(self):
-        """Llamar justo antes de iniciar niveles para preparar BLE si está habilitado en el menú."""
-        if self.bluetooth_enabled and self.ble_client is None:
-            self.ble_thread = threading.Thread(target=self._ble_thread_runner, daemon=True)
-            self.ble_thread.start()
+    def start_ble_if_needed(self, test_vibration=False):
+        """
+        Inicia BLE sin bloquear Pygame.
+
+        test_vibration=True:
+            manda una vibración cuando la conexión queda lista.
+        """
         if not self.bluetooth_enabled:
-            self.stop_ble()  
+            self.stop_ble()
+            return False
+
+        # Ya está conectado
+        if self.ble_client is not None and self.ble_client.is_connected:
+            self.ble_status = "CONNECTED"
+
+            if test_vibration:
+                self.send_vibration(
+                    INTENSIDAD_ARIADNE,
+                    DELAY_ARIADNE
+                )
+
+            return True
+
+        # Ya hay un hilo buscando o conectando
+        if self.ble_thread is not None and self.ble_thread.is_alive():
+            return False
+
+        self.ble_status = "CONNECTING"
+        self.ble_error = None
+
+        self.ble_thread = threading.Thread(
+            target=self._ble_thread_runner,
+            args=(test_vibration,),
+            daemon=True
+        )
+        self.ble_thread.start()
+
+        return True
+
 
     def stop_ble(self):
-        """Llamar al salir del nivel o al togglear OFF desde el menú."""
-        self.ble_client = None 
+        """Solicita una desconexión limpia desde cualquier hilo."""
+        self.bluetooth_enabled = False
+        self.ble_status = "OFF"
+
+        client = self.ble_client
+        loop = self.ble_loop
+
+        self.ble_client = None
+
+        if client is not None and loop is not None and loop.is_running():
+            try:
+                asyncio.run_coroutine_threadsafe(
+                    client.disconnect(),
+                    loop
+                )
+            except Exception as error:
+                print(f"[BLE] No se pudo solicitar la desconexion: {error}")
+
 
     def send_vibration(self, intensity: int, delay_ms: int):
-        """Usar esto desde cualquier parte del juego."""
-        if not self.bluetooth_enabled or self.ble_client is None:
-            return
-        cmd = f"{intensity},{delay_ms}"
-        asyncio.run_coroutine_threadsafe(
-            self.ble_client.write_gatt_char(CHAR_WRITE_UUID, cmd.encode()),
-            self.ble_loop
-        )
+        """
+        Envía una vibración si la conexión BLE está completamente lista.
+        Devuelve True si el comando fue programado.
+        """
+        client = self.ble_client
+        loop = self.ble_loop
 
-    def _ble_thread_runner(self):
+        if (
+            not self.bluetooth_enabled
+            or client is None
+            or not client.is_connected
+            or loop is None
+            or not loop.is_running()
+        ):
+            print("[BLE] Vibracion omitida: ARIADNE no esta conectado")
+            return False
+
+        intensity = max(0, min(100, int(intensity)))
+        delay_ms = max(0, int(delay_ms))
+
+        cmd = f"{intensity},{delay_ms}"
+
+        try:
+            future = asyncio.run_coroutine_threadsafe(
+                client.write_gatt_char(
+                    CHAR_WRITE_UUID,
+                    cmd.encode(),
+                    response=True
+                ),
+                loop
+            )
+
+            future.add_done_callback(self._on_vibration_sent)
+            return True
+
+        except Exception as error:
+            print(f"[BLE] No se pudo programar la vibracion: {error}")
+            return False
+
+
+    def _on_vibration_sent(self, future):
+        """Se ejecuta cuando termina la escritura BLE."""
+        try:
+            future.result()
+            print(f"[BLE] Vibracion enviada: {INTENSIDAD_ARIADNE},{DELAY_ARIADNE}")
+        except Exception as error:
+            print(f"[BLE] Error al enviar vibracion: {error}")
+
+
+    def _ble_thread_runner(self, test_vibration=False):
         self.ble_loop = asyncio.new_event_loop()
         asyncio.set_event_loop(self.ble_loop)
-        self.ble_loop.run_until_complete(self._ble_task())
 
-    async def _ble_task(self):
-        device = await BleakScanner.find_device_by_name(DEVICE_NAME, timeout=BLE_SCAN_TIMEOUT)
+        try:
+            self.ble_loop.run_until_complete(
+                self._ble_task(test_vibration)
+            )
+        except Exception as error:
+            self.ble_error = str(error)
+            self.ble_status = "ERROR"
+            self.ble_client = None
+            print(f"[BLE] Error: {error}")
+        finally:
+            pending = asyncio.all_tasks(self.ble_loop)
+
+            for task in pending:
+                task.cancel()
+
+            if pending:
+                self.ble_loop.run_until_complete(
+                    asyncio.gather(*pending, return_exceptions=True)
+                )
+
+            self.ble_loop.close()
+            self.ble_loop = None
+
+
+    async def _ble_task(self, test_vibration=False):
+        print(f"[BLE] Buscando {DEVICE_NAME}...")
+        self.ble_status = "CONNECTING"
+
+        device = await BleakScanner.find_device_by_name(
+            DEVICE_NAME,
+            timeout=BLE_SCAN_TIMEOUT
+        )
+
         if device is None:
-            print("ESP32 no encontrado")
+            self.ble_status = "ERROR"
+            self.ble_error = "ESP32 no encontrado"
+            self.bluetooth_enabled = False
+            print("[BLE] ESP32 no encontrado")
             return
+
+        print(f"[BLE] Conectando con {DEVICE_NAME}...")
+
         async with BleakClient(device) as client:
             self.ble_client = client
-            await client.start_notify(CHAR_NOTIFY_UUID, self._on_notify)
-            while self.ble_client is not None:
+
+            await client.start_notify(
+                CHAR_NOTIFY_UUID,
+                self._on_notify
+            )
+
+            self.ble_status = "CONNECTED"
+            self.ble_error = None
+            print(f"[BLE] {DEVICE_NAME} conectado")
+
+            # La prueba se manda aquí, no inmediatamente después de iniciar
+            # el hilo, porque aquí la conexión ya está lista.
+            if test_vibration and self.bluetooth_enabled:
+                cmd = f"{INTENSIDAD_ARIADNE},{DELAY_ARIADNE}"
+
+                await client.write_gatt_char(
+                    CHAR_WRITE_UUID,
+                    cmd.encode(),
+                    response=True
+                )
+
+                print("[BLE] Vibracion de prueba enviada")
+
+            while self.bluetooth_enabled and client.is_connected:
                 await asyncio.sleep(0.1)
-            await client.stop_notify(CHAR_NOTIFY_UUID)
+
+            try:
+                await client.stop_notify(CHAR_NOTIFY_UUID)
+            except Exception:
+                pass
+
+        self.ble_client = None
+
+        if self.bluetooth_enabled:
+            self.ble_status = "ERROR"
+            self.ble_error = "Conexion perdida"
+        else:
+            self.ble_status = "OFF"
 
     def _on_notify(self, sender, data):
         print(f"[ESP32] {data.decode()}")
@@ -1276,10 +1441,17 @@ class Game:
 
         self._resolver_desafio("espacio pulsado (globo reventado)")
 
+    def mapear_constrain(x, in_min=BCI_UMBRAL, in_max=100, out_min=20, out_max=100):
+        x_limitado = max(min(x, in_max), in_min)  
+        # Calcular el mapeo usando división entera 
+        return (x_limitado - in_min) * (out_max - out_min) // (in_max - in_min) + out_min
+
+
     def _on_bci_success(self, p):
         """Clasificación exitosa de MI: hace lo mismo que la pulsación que revienta el globo."""
         if self.state != self.WAITING or not self.active_challenge:
             return
+        INTENSIDAD_ARIADNE = self.mapear_constrain(p)
         self.send_vibration(INTENSIDAD_ARIADNE, DELAY_ARIADNE)
         if not self.current_challenge():
             return

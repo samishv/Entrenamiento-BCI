@@ -11,5 +11,6 @@ while g.running:
         g.playing = False
         g.curr_menu = g.main_menu
 
+g.stop_ble()
 g.detener_bci()
 pygame.quit()    
