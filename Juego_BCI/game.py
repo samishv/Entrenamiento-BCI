@@ -1,6 +1,7 @@
 import os
 import sys
 import csv
+import future
 import pygame
 import asyncio
 import threading
@@ -113,10 +114,10 @@ FADE_MSG_DURATION = 0.5
 
 # ===== ANIMACIÓN DE LA MANO (cierre y apertura de puño) =====
 # Secuencia: [espera inicial] -> cierra -> [mano cerrada] -> abre -> [intervalo] -> repite
-HAND_START_DELAY_S = 0.6            # Tiempo entre el beep (llegada al desafío) y el inicio de la primera animación (mano abierta visible)
-HAND_FRAME_DURATION_S = 0.15        # Tiempo entre frames durante el cierre y la apertura
-HAND_CLOSED_HOLD_S = 1.0            # Tiempo que la mano permanece cerrada
-HAND_REPEAT_INTERVAL_S = 3.0        # Tiempo entre que termina una animación (mano abierta) y empieza la siguiente
+HAND_START_DELAY_S = 1.0           # Tiempo entre el beep (llegada al desafío) y el inicio de la primera animación (mano abierta visible)
+HAND_FRAME_DURATION_S = 0.1        # Tiempo entre frames durante el cierre y la apertura
+HAND_CLOSED_HOLD_S = 2.5            # Tiempo que la mano permanece cerrada
+HAND_REPEAT_INTERVAL_S = 1.0        # Tiempo entre que termina una animación (mano abierta) y empieza la siguiente
 HAND_CLOSED_FIRST_FRAME = 6         # Primer frame con la mano completamente cerrada (se cuenta desde 1)
 HAND_CLOSED_LAST_FRAME = 9          # Último frame con la mano completamente cerrada (se cuenta desde 1)
 
@@ -156,8 +157,8 @@ BCI_MODELO = os.path.join("modelos", r"C:\Users\lipsp\Documents\GitHub\Entrenami
 BCI_EEG_STREAM = "streamTEST"       # nombre del stream LSL del Unicorn
 BCI_RETARDO_INICIO_S = 0.0          # s tras CLASSIFICATION_START antes de evaluar (ese marcador cae ~4.8 s antes del beep de la tarea)
 CHALLENGE_START_MARKER_DELAY_S = 1.4  # Segundos tras el beep para enviar CHALLENGE_START
-BCI_UMBRAL = 0.75 #None                   # None = umbral guardado en el .joblib (0.5)(0.75)
-BCI_K_CONSEC = 10                    # 5 cuadros consecutivos de 100 ms para validar MI
+BCI_UMBRAL = 0.7 #None                   # None = umbral guardado en el .joblib (0.5)(0.75)
+BCI_K_CONSEC = 5                    # 5 cuadros consecutivos de 100 ms para validar MI
 BCI_PRINT = True                    # Muestra en consola los resultados recibidos del decodificador
 BCI_VERBOSE = 2
 
@@ -749,7 +750,7 @@ class Game:
             print("[BLE] Vibracion omitida: ARIADNE no esta conectado")
             return False
 
-        intensity = max(0, min(100, int(intensity)))
+        intensity = max(0, min(120, int(intensity)))
         delay_ms = max(0, int(delay_ms))
 
         cmd = f"{intensity},{delay_ms}"
@@ -764,7 +765,8 @@ class Game:
                 loop
             )
 
-            future.add_done_callback(self._on_vibration_sent)
+            # en send_vibration, reemplaza la línea del add_done_callback:
+            future.add_done_callback(lambda f: self._on_vibration_sent(f, cmd))
             return True
 
         except Exception as error:
@@ -772,11 +774,11 @@ class Game:
             return False
 
 
-    def _on_vibration_sent(self, future):
+    def _on_vibration_sent(self, future, cmd):
         """Se ejecuta cuando termina la escritura BLE."""
         try:
             future.result()
-            print(f"[BLE] Vibracion enviada: {INTENSIDAD_ARIADNE},{DELAY_ARIADNE}")
+            print(f"[BLE] Vibracion enviada: {cmd}")
         except Exception as error:
             print(f"[BLE] Error al enviar vibracion: {error}")
 
@@ -1441,7 +1443,7 @@ class Game:
 
         self._resolver_desafio("espacio pulsado (globo reventado)")
 
-    def mapear_constrain(x, in_min=BCI_UMBRAL, in_max=100, out_min=20, out_max=100):
+    def mapear_constrain(self, x, in_min=BCI_UMBRAL, in_max=1, out_min=80, out_max=120):
         x_limitado = max(min(x, in_max), in_min)  
         # Calcular el mapeo usando división entera 
         return (x_limitado - in_min) * (out_max - out_min) // (in_max - in_min) + out_min

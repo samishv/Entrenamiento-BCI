@@ -147,13 +147,26 @@ class MyServerCallbacks : public BLEServerCallbacks {
     digitalWrite(LED_AZUL, HIGH);
     digitalWrite(LED_VERDE,LOW);
   }
-  void onDisconnect(BLEServer* pServer) {
+  /*void onDisconnect(BLEServer* pServer) {
     deviceConnected     = false;
     parametrosRecibidos = false;
     calibrar            = false;
     drv.setRealtimeValue(0);
     digitalWrite(LED_AZUL, LOW);
     digitalWrite(LED_VERDE,HIGH);
+    pServer->startAdvertising();
+  }*/
+
+  void onDisconnect(BLEServer* pServer) {
+    deviceConnected     = false;
+    parametrosRecibidos = false;
+    calibrar            = false;
+    drv.setRealtimeValue(0);
+    for (int i = 0; i < 3; i++) {          // parpadeo de diagnóstico
+      digitalWrite(LED_AZUL, HIGH); delay(150);
+      digitalWrite(LED_AZUL, LOW);  delay(150);
+    }
+    digitalWrite(LED_VERDE, HIGH);
     pServer->startAdvertising();
   }
 };
@@ -231,7 +244,7 @@ void setup() {
 }
 
 void loop() {
-
+  digitalWrite(LED_AZUL, deviceConnected ? HIGH : LOW);
   // Calibración (solo con el chip A habilitado y B apagado)
   if (calibrar) {
     calibrar = false;
