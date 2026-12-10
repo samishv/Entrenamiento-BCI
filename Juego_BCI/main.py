@@ -14,3 +14,4 @@ while g.running:
 g.stop_ble()
 g.detener_bci()
 pygame.quit()    
+
