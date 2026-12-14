@@ -41,7 +41,7 @@ def cargar_eeg(ruta):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--xdf', default=r"C:\Users\lrl13\OneDrive - Instituto Politecnico Nacional\TT1\Entrenamiento-BCI\Protocolo ERD_ERS\Signals\SK1\D3_B2.xdf", help='grabación .xdf con el EEG')
+    ap.add_argument('--xdf', default=r"C:\Users\lipsp\Documents\GitHub\Entrenamiento-BCI\Protocolo ERD_ERS\Signals\SK1\D3_B2.xdf", help='grabación .xdf con el EEG')
     ap.add_argument('--stream', default=None, help='nombre del stream EEG (por defecto el de la grabación)')
     ap.add_argument('--inicio', type=float, default=0.0, help='segundo de la grabación desde el que reproducir')
     ap.add_argument('--duracion', type=float, default=None, help='segundos a reproducir (por defecto, hasta el final)')

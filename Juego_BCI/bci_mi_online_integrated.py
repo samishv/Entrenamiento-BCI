@@ -160,6 +160,7 @@ class ExtractorMI:
         self.buf = np.zeros((N_CH, 0))      # últimas muestras filtradas
         self.n_total = 0                    # muestras filtradas acumuladas
         self.hist = deque(maxlen=self.K)    # últimos K vectores de 14 características
+        self.frame_contado = False
 
     def _cuadro(self, seg):
         y = aplicar_espacial(seg, self.mano)                                   # (7, nperseg)
@@ -228,12 +229,14 @@ class DecisorMI:
 
     def actualizar(self, t_fin, p):
         """Llamar con cada cuadro nuevo. Devuelve (1, p) al decidir éxito; si no, None."""
+        self.frame_contado = False 
         if not self.evaluando:
             return None
         # Opción alternativa: la ventana puede contener EEG anterior a la bandera;
         # basta con que su timestamp final sea posterior a CHALLENGE_START.
         if not self.conteo_habilitado or t_fin < self.t_conteo:
             return None
+        self.frame_contado = True  
         self.p = p
         self.consec = self.consec + 1 if p >= self.umbral else 0
         if self.consec >= self.k:
@@ -409,6 +412,8 @@ class VentanaEEG(QtWidgets.QMainWindow):
                     # El decisor solo cuenta y publica después de CHALLENGE_START,
                     # que corresponde al estado WAITING del juego.
                     res = self.decisor.actualizar(t_fin, p)
+                    if self.decisor.frame_contado:                                   # <-- NUEVO
+                        self.out.push_sample([2.0 if supera_umbral else 3.0, float(p)])  # 2 = TRUE, 3 = FALSE
                     if res:
                         self._publicar(*res)
             yv = self.filtro_vis.process(x)                          # visualización

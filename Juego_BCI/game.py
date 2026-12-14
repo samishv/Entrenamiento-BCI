@@ -30,6 +30,7 @@ from bci_cliente import BCIProceso
 
 ENTORNO = "vscode"   # "vscode" | "spyder"
 MONITOR = 1
+VIB_CURVA = 5.0   # 0 = lineal; mayor = más plano al inicio y más brusco al final
 
 if ENTORNO == "vscode":
     try:
@@ -134,6 +135,9 @@ CHAR_NOTIFY_UUID = "abcd1234-ab12-cd34-ef56-abcdef123457"
 INTENSIDAD_ARIADNE = 50            # Intensidad de la vibración
 DELAY_ARIADNE = 200                 # Duración / retardo de la vibración (ms)
 BLE_SCAN_TIMEOUT = 10               # Segundos buscando el dispositivo
+VIB_INT_MIN = 25          # intensidad con 1 TRUE acumulado
+VIB_INT_MAX = 125         # intensidad con K_CONSEC TRUEs acumulados
+VIB_FRAME_MS = 160        # duración de cada pulso (un cuadro = 100 ms)
 
 # ===== CRONÓMETRO DE ETAPAS (CONSOLA) =====
 STAGE_TIMER_PRINT = False            # Imprime en consola la duración de cada etapa (solo al terminar cada una)
@@ -153,11 +157,11 @@ LSL_MARKER_SOURCE_ID = "rappingu-game-markers-v1"
 # El EEG (stream BCI_EEG_STREAM) llega directamente del Unicorn, no pasa por el juego.
 USAR_BCI = True                     # True: el globo revienta con la clasificación exitosa; False: con la tecla ESPACIO (modo original)
 BCI_SCRIPT = "bci_mi_online_integrated.py"                                   # ruta absoluta, o relativa a la carpeta del juego
-BCI_MODELO = os.path.join("modelos", r"C:\Users\lipsp\Documents\GitHub\Entrenamiento-BCI\Protocolo ERD_ERS\modelos_mi_finales\modelo_mi_SK3_logreg_combinado_reducido.joblib")   # paquete .joblib del participante
+BCI_MODELO = os.path.join("modelos", r"C:\Users\lipsp\Documents\GitHub\Entrenamiento-BCI\Protocolo ERD_ERS\modelos_mi_finales\modelo_mi_SK1_logreg_combinado_reducido.joblib")   # paquete .joblib del participante
 BCI_EEG_STREAM = "streamTEST"       # nombre del stream LSL del Unicorn
 BCI_RETARDO_INICIO_S = 0.0          # s tras CLASSIFICATION_START antes de evaluar (ese marcador cae ~4.8 s antes del beep de la tarea)
 CHALLENGE_START_MARKER_DELAY_S = 1.0  # Segundos tras el beep para enviar CHALLENGE_START
-BCI_UMBRAL = 0.8 #None                   # None = umbral guardado en el .joblib (0.5)(0.75)
+BCI_UMBRAL = 0.7 #None                   # None = umbral guardado en el .joblib (0.5)(0.75)
 BCI_K_CONSEC = 8                    # 5 cuadros consecutivos de 100 ms para validar MI
 BCI_PRINT = True                    # Muestra en consola los resultados recibidos del decodificador
 BCI_VERBOSE = 2
@@ -280,6 +284,7 @@ class Game:
         self.ble_client = None
         self.ble_loop = None
         self.ble_thread = None
+        self._vib_consec = 0
 
         # Estados visibles desde el menú
         self.ble_status = "OFF"       # OFF, CONNECTING, CONNECTED, ERROR
@@ -958,6 +963,12 @@ class Game:
         if self.bci is None:
             return
         for clase, p in self.bci.resultados():
+            if clase == 2:
+                self._on_bci_frame(True)
+                continue
+            if clase == 3:
+                self._on_bci_frame(False)
+                continue
             if clase != 1:
                 self._bci_print(f"[BCI] ventana cerrada sin exito (p={p:.2f})")
             elif self.state == self.WAITING and self.active_challenge:
@@ -966,6 +977,22 @@ class Game:
             else:
                 self._bci_print(f"[BCI] exito ignorado (p={p:.2f}): el desafio no esta en espera")
 
+
+    def _on_bci_frame(self, es_true):
+        """Vibra en cada TRUE; la intensidad crece con los TRUEs consecutivos y se reinicia con un FALSE."""
+        if self.state != self.WAITING or not self.active_challenge:
+            self._vib_consec = 0
+            return
+        if not es_true:
+            self._vib_consec = 0
+            return
+        self._vib_consec += 1
+        k = max(BCI_K_CONSEC, 2)
+        n = min(self._vib_consec, k)
+        x = (n - 1) / (k - 1)                                   # 0 a 1
+        f = (math.exp(VIB_CURVA * x) - 1) / (math.exp(VIB_CURVA) - 1) if VIB_CURVA > 0 else x
+        intensidad = VIB_INT_MIN + f * (VIB_INT_MAX - VIB_INT_MIN)
+        self.send_vibration(intensidad, VIB_FRAME_MS)
     # =========================================================================
     # JUGADOR: COLOR Y MODO DE MANO
     # =========================================================================
@@ -1450,11 +1477,9 @@ class Game:
 
 
     def _on_bci_success(self, p):
-        """Clasificación exitosa de MI: hace lo mismo que la pulsación que revienta el globo."""
         if self.state != self.WAITING or not self.active_challenge:
             return
-        INTENSIDAD_ARIADNE = self.mapear_constrain(p)
-        self.send_vibration(INTENSIDAD_ARIADNE, DELAY_ARIADNE)
+        self._vib_consec = 0
         if not self.current_challenge():
             return
         self._resolver_desafio(f"clasificacion exitosa p(MI)={p:.2f} (globo reventado)")
