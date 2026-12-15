@@ -27,7 +27,12 @@ def select(streams, name, typ):
     candidates = [s for s in streams if (str(s['info']['name'][0]).lower() == name.lower() if name else str(s['info']['type'][0]).lower() == typ.lower())]
     if not candidates:
         raise ValueError(f'No se encontró stream {name or typ}. Disponibles: '+', '.join(f"{s['info']['name'][0]} ({s['info']['type'][0]})" for s in streams))
-    return candidates[0]
+    # Si hay duplicados (p. ej. dos instancias del mismo outlet), se elige el que tenga más muestras
+    best = max(candidates, key=lambda s: len(s['time_stamps']))
+    if len(candidates) > 1:
+        conteos = ', '.join(str(len(s['time_stamps'])) for s in candidates)
+        print(f"Aviso: {len(candidates)} streams coinciden con {name or typ} (muestras: {conteos}); se usa el de {len(best['time_stamps'])} muestras")
+    return best
 
 
 def intervals(markers, starts, ends):
@@ -45,17 +50,17 @@ def intervals(markers, starts, ends):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.ArgumentDefaultsHelpFormatter)
-    ap.add_argument('xdf', help='Grabación real .xdf de LabRecorder')
+    ap.add_argument('xdf', nargs='?', default=r"C:\Users\lrl13\OneDrive - Instituto Politecnico Nacional\TT1\Entrenamiento-BCI\Protocolo ERD_ERS\Signals\GAME RAPPINGU\SV1\DJ_B01.xdf", help='Grabación real .xdf de LabRecorder')
     ap.add_argument('--modo', choices=['intervalos','fijo','doble'], default='doble')
-    ap.add_argument('--eeg-name', default=None)
+    ap.add_argument('--eeg-name', default='streamTEST')
     ap.add_argument('--markers-name', default=None)
     ap.add_argument('--evento-referencia', default='CHALLENGE_START')
-    ap.add_argument('--pre', type=float, default=2., help='Extremo exterior anterior (segundos antes)')
-    ap.add_argument('--pre-interno', type=float, default=0.5, help='Extremo interior anterior (segundos antes)')
+    ap.add_argument('--pre', type=float, default=3., help='Extremo exterior anterior (segundos antes)')
+    ap.add_argument('--pre-interno', type=float, default=1., help='Extremo interior anterior (segundos antes)')
     ap.add_argument('--post-interno', type=float, default=0.5, help='Extremo interior posterior (segundos después)')
-    ap.add_argument('--post', type=float, default=3., help='Extremo exterior posterior (segundos después)')
+    ap.add_argument('--post', type=float, default=2.5, help='Extremo exterior posterior (segundos después)')
     ap.add_argument('--canal', type=int, default=0, help='Índice del canal EEG, empezando en cero')
-    ap.add_argument('--trials-grafica', type=int, default=2)
+    ap.add_argument('--trials-grafica', type=int, default=5)
     ap.add_argument('--margen-grafica', type=float, default=0.5)
     ap.add_argument('--salida', default='resultados_recortes')
     args = ap.parse_args()
@@ -91,9 +96,8 @@ def main():
             return
         if a < ts[0] or b > ts[-1]:
             print(f'Aviso: ensayo {trial} {label} incompleto en los bordes del registro')
-        filename = f'trial_{trial:03d}_{label}.npz'
-        np.savez_compressed(out / filename, eeg=signal[mask], tiempo_relativo_s=ts[mask]-ref,
-                            timestamps_lsl=ts[mask], marcador_lsl=ref, clase=label)
+        filename = f'trial_{trial:03d}_{label}.npy'
+        np.save(out / filename, signal[mask])
         records.append([trial,label,ref,a-ref,b-ref,int(mask.sum()),filename])
 
     if args.modo == 'intervalos':
