@@ -27,12 +27,56 @@ CONFIG_METODO = {
     "Multitaper": dict(mode="multitaper", epoch_dur=2.0, epoch_overlap=0.0),
 }
 
+# ───────────────────
+# TEMA DE LAS GRÁFICAS  ->  'oscuro' | 'claro'
+# ───────────────────
+TEMA = "oscuro"
+
+PALETAS = {
+    "oscuro": dict(
+        COLORES=['#6FC7B7', '#A1DAD1', '#D0EDE8', '#FFFFFF', '#BFEEF6', '#81DCEE', '#41CCE3'],
+        BG_FIG='#0a0a0a',
+        BG_AX='#0d0d0d',
+        COLOR_GRID='#404040',
+        COLOR_TICK='#a5a5a5',
+        COLOR_LABEL='#d1d1d1',
+        COLOR_TITLE='#ffffff',
+        COLOR_TEXTO='#ffffff',            # letras de bandas EEG y leyendas
+        COLOR_SPINE='#30363d',
+        COLOR_LINEA_LEYENDA='#d1d1d1',    # línea de muestra (tipo de línea EEG) en la leyenda
+    ),
+    "claro": dict(
+        COLORES=['#477e75', '#4b7168', '#4d615f', '#515051', '#475e63', '#3d6e74', '#307c8a'],
+        BG_FIG='#ffffff',
+        BG_AX='#ffffff',
+        COLOR_GRID='#bfbfbf',
+        COLOR_TICK='#5a5a5a',
+        COLOR_LABEL='#2e2e2e',
+        COLOR_TITLE='#000000',
+        COLOR_TEXTO='#000000',
+        COLOR_SPINE='#bfbfbf',
+        COLOR_LINEA_LEYENDA='#444444',
+    ),
+}
+
+if TEMA not in PALETAS:
+    raise ValueError(f"TEMA debe ser 'oscuro' o 'claro', no {TEMA!r}")
+
+_P = PALETAS[TEMA]
+COLORES             = _P["COLORES"]
+BG_FIG              = _P["BG_FIG"]
+BG_AX               = _P["BG_AX"]
+COLOR_GRID          = _P["COLOR_GRID"]
+COLOR_TICK          = _P["COLOR_TICK"]
+COLOR_LABEL         = _P["COLOR_LABEL"]
+COLOR_TITLE         = _P["COLOR_TITLE"]
+COLOR_TEXTO         = _P["COLOR_TEXTO"]
+COLOR_SPINE         = _P["COLOR_SPINE"]
+COLOR_LINEA_LEYENDA = _P["COLOR_LINEA_LEYENDA"]
+PIE_FIGURA = " "
+
 BANDAS = {"θ": (4, 8), "μ": (8, 13), "β": (13, 30), "γ": (30, 45)}
 COLORES_BANDAS = ['#9B3461', '#C15579', '#E77692', '#f0B8AB']
-
-COLORES = ['#477e75', '#4b7168', '#4d615f', '#515051', '#475e63', '#3d6e74', '#307c8a']
-BG_FIG, BG_AX = '#ffffff', '#ffffff'
-COLOR_GRID, COLOR_TICK, COLOR_LABEL = '#bfbfbf', '#5a5a5a', '#2e2e2e'
 
 
 # ══════════════════════════════════════════════
@@ -118,8 +162,16 @@ def estilo_ax(ax):
     ax.set_facecolor(BG_AX)
     ax.tick_params(colors=COLOR_TICK, labelsize=7)
     ax.spines[['top', 'right']].set_visible(False)
-    ax.spines['left'].set_color('#30363d')
-    ax.spines['bottom'].set_color('#30363d')
+    ax.spines['left'].set_color(COLOR_SPINE)
+    ax.spines['bottom'].set_color(COLOR_SPINE)
+
+
+def estilo_leyenda(leg):
+    """Aplica el color de texto del tema al título y a las etiquetas de una leyenda."""
+    leg.get_title().set_color(COLOR_TEXTO)
+    for t in leg.get_texts():
+        t.set_color(COLOR_TEXTO)
+    return leg
 
 
 def plot_coherencia(freqs, coherencia, emg_names, eeg_names, fmin=5, fmax=45):
@@ -146,7 +198,7 @@ def plot_coherencia(freqs, coherencia, emg_names, eeg_names, fmin=5, fmax=45):
                     ax.axvspan(f0, min(f1, fmax), alpha=0.15, color=col, zorder=0)
                     if row == 0:
                         ax.text((f0 + min(f1, fmax)) / 2, ylimit * 1.02, bname,
-                                color='k', fontsize=20, ha='center', va='bottom')
+                                color=COLOR_TEXTO, fontsize=20, ha='center', va='bottom')
 
             ax.set_ylabel(yname, color=color, fontsize=25, rotation=0,
                           labelpad=36, va='center', fontweight='bold')
@@ -192,7 +244,7 @@ def plot_coherencia_superpuesta(freqs, coherencia, emg_names, eeg_names, fmin=5,
         if f0 < fmax:
             ax.axvspan(f0, min(f1, fmax), alpha=0.15, color=col, zorder=0)
             ax.text((f0 + min(f1, fmax)) / 2, ylimit * 1.02, bname,
-                    color='k', fontsize=20, ha='center', va='bottom')
+                    color=COLOR_TEXTO, fontsize=20, ha='center', va='bottom')
 
     for ei, en in enumerate(emg_names):
         for yi, yn in enumerate(eeg_names):
@@ -215,16 +267,16 @@ def plot_coherencia_superpuesta(freqs, coherencia, emg_names, eeg_names, fmin=5,
         # Dos leyendas cortas: color = músculo, tipo de línea = canal EEG
         h_emg = [Line2D([0], [0], color=colores[i % len(colores)], lw=3, label=n)
                  for i, n in enumerate(emg_names)]
-        h_eeg = [Line2D([0], [0], color='#444444', lw=1.6, ls=estilos[i % len(estilos)], label=n)
+        h_eeg = [Line2D([0], [0], color=COLOR_LINEA_LEYENDA, lw=1.6, ls=estilos[i % len(estilos)], label=n)
                  for i, n in enumerate(eeg_names)]
-        leg1 = ax.legend(handles=h_emg, title='Músculo', loc='upper left',
-                         bbox_to_anchor=(1.01, 1.0), fontsize=13, title_fontsize=14, frameon=False)
+        leg1 = estilo_leyenda(ax.legend(handles=h_emg, title='Músculo', loc='upper left',
+                         bbox_to_anchor=(1.01, 1.0), fontsize=13, title_fontsize=14, frameon=False))
         ax.add_artist(leg1)
-        ax.legend(handles=h_eeg, title='EEG', loc='lower left',
-                  bbox_to_anchor=(1.01, 0.0), fontsize=13, title_fontsize=14, frameon=False)
+        estilo_leyenda(ax.legend(handles=h_eeg, title='EEG', loc='lower left',
+                  bbox_to_anchor=(1.01, 0.0), fontsize=13, title_fontsize=14, frameon=False))
         derecha = 0.68
     else:
-        ax.legend(loc='center left', bbox_to_anchor=(1.01, 0.5), fontsize=14, frameon=False)
+        estilo_leyenda(ax.legend(loc='center left', bbox_to_anchor=(1.01, 0.5), fontsize=14, frameon=False))
         derecha = 0.72
     fig.subplots_adjust(left=0.07, right=derecha, top=0.92, bottom=0.12)
     try:
