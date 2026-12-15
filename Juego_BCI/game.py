@@ -1,6 +1,7 @@
 import os
 import sys
 import csv
+import future
 import pygame
 import asyncio
 import threading
@@ -29,6 +30,7 @@ from bci_cliente import BCIProceso
 
 ENTORNO = "vscode"   # "vscode" | "spyder"
 MONITOR = 1
+VIB_CURVA = 5.0   # 0 = lineal; mayor = más plano al inicio y más brusco al final
 
 if ENTORNO == "vscode":
     try:
@@ -113,10 +115,10 @@ FADE_MSG_DURATION = 0.5
 
 # ===== ANIMACIÓN DE LA MANO (cierre y apertura de puño) =====
 # Secuencia: [espera inicial] -> cierra -> [mano cerrada] -> abre -> [intervalo] -> repite
-HAND_START_DELAY_S = 0.6            # Tiempo entre el beep (llegada al desafío) y el inicio de la primera animación (mano abierta visible)
-HAND_FRAME_DURATION_S = 0.15        # Tiempo entre frames durante el cierre y la apertura
-HAND_CLOSED_HOLD_S = 1.0            # Tiempo que la mano permanece cerrada
-HAND_REPEAT_INTERVAL_S = 3.0        # Tiempo entre que termina una animación (mano abierta) y empieza la siguiente
+HAND_START_DELAY_S = 1.0           # Tiempo entre el beep (llegada al desafío) y el inicio de la primera animación (mano abierta visible)
+HAND_FRAME_DURATION_S = 0.1        # Tiempo entre frames durante el cierre y la apertura
+HAND_CLOSED_HOLD_S = 2.5            # Tiempo que la mano permanece cerrada
+HAND_REPEAT_INTERVAL_S = 1.0        # Tiempo entre que termina una animación (mano abierta) y empieza la siguiente
 HAND_CLOSED_FIRST_FRAME = 6         # Primer frame con la mano completamente cerrada (se cuenta desde 1)
 HAND_CLOSED_LAST_FRAME = 9          # Último frame con la mano completamente cerrada (se cuenta desde 1)
 
@@ -133,6 +135,9 @@ CHAR_NOTIFY_UUID = "abcd1234-ab12-cd34-ef56-abcdef123457"
 INTENSIDAD_ARIADNE = 50            # Intensidad de la vibración
 DELAY_ARIADNE = 200                 # Duración / retardo de la vibración (ms)
 BLE_SCAN_TIMEOUT = 10               # Segundos buscando el dispositivo
+VIB_INT_MIN = 25          # intensidad con 1 TRUE acumulado
+VIB_INT_MAX = 125         # intensidad con K_CONSEC TRUEs acumulados
+VIB_FRAME_MS = 160        # duración de cada pulso (un cuadro = 100 ms)
 
 # ===== CRONÓMETRO DE ETAPAS (CONSOLA) =====
 STAGE_TIMER_PRINT = False            # Imprime en consola la duración de cada etapa (solo al terminar cada una)
@@ -152,12 +157,12 @@ LSL_MARKER_SOURCE_ID = "rappingu-game-markers-v1"
 # El EEG (stream BCI_EEG_STREAM) llega directamente del Unicorn, no pasa por el juego.
 USAR_BCI = True                     # True: el globo revienta con la clasificación exitosa; False: con la tecla ESPACIO (modo original)
 BCI_SCRIPT = "bci_mi_online_integrated.py"                                   # ruta absoluta, o relativa a la carpeta del juego
-BCI_MODELO = os.path.join("modelos", r"C:\Users\lipsp\Documents\GitHub\Entrenamiento-BCI\Protocolo ERD_ERS\modelos_mi_finales\modelo_mi_SV3_logreg_combinado_reducido.joblib")   # paquete .joblib del participante
+BCI_MODELO = os.path.join("modelos", r"C:\Users\lipsp\Documents\GitHub\Entrenamiento-BCI\Protocolo ERD_ERS\modelos_mi_finales\modelo_mi_SK1_logreg_combinado_reducido.joblib")   # paquete .joblib del participante
 BCI_EEG_STREAM = "streamTEST"       # nombre del stream LSL del Unicorn
 BCI_RETARDO_INICIO_S = 0.0          # s tras CLASSIFICATION_START antes de evaluar (ese marcador cae ~4.8 s antes del beep de la tarea)
-CHALLENGE_START_MARKER_DELAY_S = 1.4  # Segundos tras el beep para enviar CHALLENGE_START
-BCI_UMBRAL = 0.75 #None                   # None = umbral guardado en el .joblib (0.5)(0.75)
-BCI_K_CONSEC = 10                    # 5 cuadros consecutivos de 100 ms para validar MI
+CHALLENGE_START_MARKER_DELAY_S = 1.0  # Segundos tras el beep para enviar CHALLENGE_START
+BCI_UMBRAL = 0.7 #None                   # None = umbral guardado en el .joblib (0.5)(0.75)
+BCI_K_CONSEC = 8                    # 5 cuadros consecutivos de 100 ms para validar MI
 BCI_PRINT = True                    # Muestra en consola los resultados recibidos del decodificador
 BCI_VERBOSE = 2
 
@@ -275,10 +280,18 @@ class Game:
         self.clock_frames = self.assets["clock"]
 
         # ===== BLE =====
-        self.bluetooth_enabled = False   # el menú lo togglea
-        self.ble_client = None           # BleakClient activo
-        self.ble_loop = None             # loop asyncio del hilo BLE
+        self.bluetooth_enabled = False
+        self.ble_client = None
+        self.ble_loop = None
         self.ble_thread = None
+        self._vib_consec = 0
+
+        # Estados visibles desde el menú
+        self.ble_status = "OFF"       # OFF, CONNECTING, CONNECTED, ERROR
+        self.ble_error = None
+
+        # Evita lanzar varios hilos simultáneamente
+        self.ble_lock = threading.Lock()
 
         # ===== MARCADORES LSL =====
         self.marker_outlet = None
@@ -664,44 +677,203 @@ class Game:
     # =========================================================================
     # BLUETOOTH (ESP32)
     # =========================================================================
-    def start_ble_if_needed(self):
-        """Llamar justo antes de iniciar niveles para preparar BLE si está habilitado en el menú."""
-        if self.bluetooth_enabled and self.ble_client is None:
-            self.ble_thread = threading.Thread(target=self._ble_thread_runner, daemon=True)
-            self.ble_thread.start()
+    def start_ble_if_needed(self, test_vibration=False):
+        """
+        Inicia BLE sin bloquear Pygame.
+
+        test_vibration=True:
+            manda una vibración cuando la conexión queda lista.
+        """
         if not self.bluetooth_enabled:
-            self.stop_ble()  
+            self.stop_ble()
+            return False
+
+        # Ya está conectado
+        if self.ble_client is not None and self.ble_client.is_connected:
+            self.ble_status = "CONNECTED"
+
+            if test_vibration:
+                self.send_vibration(
+                    INTENSIDAD_ARIADNE,
+                    DELAY_ARIADNE
+                )
+
+            return True
+
+        # Ya hay un hilo buscando o conectando
+        if self.ble_thread is not None and self.ble_thread.is_alive():
+            return False
+
+        self.ble_status = "CONNECTING"
+        self.ble_error = None
+
+        self.ble_thread = threading.Thread(
+            target=self._ble_thread_runner,
+            args=(test_vibration,),
+            daemon=True
+        )
+        self.ble_thread.start()
+
+        return True
+
 
     def stop_ble(self):
-        """Llamar al salir del nivel o al togglear OFF desde el menú."""
-        self.ble_client = None 
+        """Solicita una desconexión limpia desde cualquier hilo."""
+        self.bluetooth_enabled = False
+        self.ble_status = "OFF"
+
+        client = self.ble_client
+        loop = self.ble_loop
+
+        self.ble_client = None
+
+        if client is not None and loop is not None and loop.is_running():
+            try:
+                asyncio.run_coroutine_threadsafe(
+                    client.disconnect(),
+                    loop
+                )
+            except Exception as error:
+                print(f"[BLE] No se pudo solicitar la desconexion: {error}")
+
 
     def send_vibration(self, intensity: int, delay_ms: int):
-        """Usar esto desde cualquier parte del juego."""
-        if not self.bluetooth_enabled or self.ble_client is None:
-            return
-        cmd = f"{intensity},{delay_ms}"
-        asyncio.run_coroutine_threadsafe(
-            self.ble_client.write_gatt_char(CHAR_WRITE_UUID, cmd.encode()),
-            self.ble_loop
-        )
+        """
+        Envía una vibración si la conexión BLE está completamente lista.
+        Devuelve True si el comando fue programado.
+        """
+        client = self.ble_client
+        loop = self.ble_loop
 
-    def _ble_thread_runner(self):
+        if (
+            not self.bluetooth_enabled
+            or client is None
+            or not client.is_connected
+            or loop is None
+            or not loop.is_running()
+        ):
+            print("[BLE] Vibracion omitida: ARIADNE no esta conectado")
+            return False
+
+        intensity = max(0, min(120, int(intensity)))
+        delay_ms = max(0, int(delay_ms))
+
+        cmd = f"{intensity},{delay_ms}"
+
+        try:
+            future = asyncio.run_coroutine_threadsafe(
+                client.write_gatt_char(
+                    CHAR_WRITE_UUID,
+                    cmd.encode(),
+                    response=True
+                ),
+                loop
+            )
+
+            # en send_vibration, reemplaza la línea del add_done_callback:
+            future.add_done_callback(lambda f: self._on_vibration_sent(f, cmd))
+            return True
+
+        except Exception as error:
+            print(f"[BLE] No se pudo programar la vibracion: {error}")
+            return False
+
+
+    def _on_vibration_sent(self, future, cmd):
+        """Se ejecuta cuando termina la escritura BLE."""
+        try:
+            future.result()
+            print(f"[BLE] Vibracion enviada: {cmd}")
+        except Exception as error:
+            print(f"[BLE] Error al enviar vibracion: {error}")
+
+
+    def _ble_thread_runner(self, test_vibration=False):
         self.ble_loop = asyncio.new_event_loop()
         asyncio.set_event_loop(self.ble_loop)
-        self.ble_loop.run_until_complete(self._ble_task())
 
-    async def _ble_task(self):
-        device = await BleakScanner.find_device_by_name(DEVICE_NAME, timeout=BLE_SCAN_TIMEOUT)
+        try:
+            self.ble_loop.run_until_complete(
+                self._ble_task(test_vibration)
+            )
+        except Exception as error:
+            self.ble_error = str(error)
+            self.ble_status = "ERROR"
+            self.ble_client = None
+            print(f"[BLE] Error: {error}")
+        finally:
+            pending = asyncio.all_tasks(self.ble_loop)
+
+            for task in pending:
+                task.cancel()
+
+            if pending:
+                self.ble_loop.run_until_complete(
+                    asyncio.gather(*pending, return_exceptions=True)
+                )
+
+            self.ble_loop.close()
+            self.ble_loop = None
+
+
+    async def _ble_task(self, test_vibration=False):
+        print(f"[BLE] Buscando {DEVICE_NAME}...")
+        self.ble_status = "CONNECTING"
+
+        device = await BleakScanner.find_device_by_name(
+            DEVICE_NAME,
+            timeout=BLE_SCAN_TIMEOUT
+        )
+
         if device is None:
-            print("ESP32 no encontrado")
+            self.ble_status = "ERROR"
+            self.ble_error = "ESP32 no encontrado"
+            self.bluetooth_enabled = False
+            print("[BLE] ESP32 no encontrado")
             return
+
+        print(f"[BLE] Conectando con {DEVICE_NAME}...")
+
         async with BleakClient(device) as client:
             self.ble_client = client
-            await client.start_notify(CHAR_NOTIFY_UUID, self._on_notify)
-            while self.ble_client is not None:
+
+            await client.start_notify(
+                CHAR_NOTIFY_UUID,
+                self._on_notify
+            )
+
+            self.ble_status = "CONNECTED"
+            self.ble_error = None
+            print(f"[BLE] {DEVICE_NAME} conectado")
+
+            # La prueba se manda aquí, no inmediatamente después de iniciar
+            # el hilo, porque aquí la conexión ya está lista.
+            if test_vibration and self.bluetooth_enabled:
+                cmd = f"{INTENSIDAD_ARIADNE},{DELAY_ARIADNE}"
+
+                await client.write_gatt_char(
+                    CHAR_WRITE_UUID,
+                    cmd.encode(),
+                    response=True
+                )
+
+                print("[BLE] Vibracion de prueba enviada")
+
+            while self.bluetooth_enabled and client.is_connected:
                 await asyncio.sleep(0.1)
-            await client.stop_notify(CHAR_NOTIFY_UUID)
+
+            try:
+                await client.stop_notify(CHAR_NOTIFY_UUID)
+            except Exception:
+                pass
+
+        self.ble_client = None
+
+        if self.bluetooth_enabled:
+            self.ble_status = "ERROR"
+            self.ble_error = "Conexion perdida"
+        else:
+            self.ble_status = "OFF"
 
     def _on_notify(self, sender, data):
         print(f"[ESP32] {data.decode()}")
@@ -791,6 +963,12 @@ class Game:
         if self.bci is None:
             return
         for clase, p in self.bci.resultados():
+            if clase == 2:
+                self._on_bci_frame(True)
+                continue
+            if clase == 3:
+                self._on_bci_frame(False)
+                continue
             if clase != 1:
                 self._bci_print(f"[BCI] ventana cerrada sin exito (p={p:.2f})")
             elif self.state == self.WAITING and self.active_challenge:
@@ -799,6 +977,22 @@ class Game:
             else:
                 self._bci_print(f"[BCI] exito ignorado (p={p:.2f}): el desafio no esta en espera")
 
+
+    def _on_bci_frame(self, es_true):
+        """Vibra en cada TRUE; la intensidad crece con los TRUEs consecutivos y se reinicia con un FALSE."""
+        if self.state != self.WAITING or not self.active_challenge:
+            self._vib_consec = 0
+            return
+        if not es_true:
+            self._vib_consec = 0
+            return
+        self._vib_consec += 1
+        k = max(BCI_K_CONSEC, 2)
+        n = min(self._vib_consec, k)
+        x = (n - 1) / (k - 1)                                   # 0 a 1
+        f = (math.exp(VIB_CURVA * x) - 1) / (math.exp(VIB_CURVA) - 1) if VIB_CURVA > 0 else x
+        intensidad = VIB_INT_MIN + f * (VIB_INT_MAX - VIB_INT_MIN)
+        self.send_vibration(intensidad, VIB_FRAME_MS)
     # =========================================================================
     # JUGADOR: COLOR Y MODO DE MANO
     # =========================================================================
@@ -1276,11 +1470,16 @@ class Game:
 
         self._resolver_desafio("espacio pulsado (globo reventado)")
 
+    def mapear_constrain(self, x, in_min=BCI_UMBRAL, in_max=1, out_min=80, out_max=120):
+        x_limitado = max(min(x, in_max), in_min)  
+        # Calcular el mapeo usando división entera 
+        return (x_limitado - in_min) * (out_max - out_min) // (in_max - in_min) + out_min
+
+
     def _on_bci_success(self, p):
-        """Clasificación exitosa de MI: hace lo mismo que la pulsación que revienta el globo."""
         if self.state != self.WAITING or not self.active_challenge:
             return
-        self.send_vibration(INTENSIDAD_ARIADNE, DELAY_ARIADNE)
+        self._vib_consec = 0
         if not self.current_challenge():
             return
         self._resolver_desafio(f"clasificacion exitosa p(MI)={p:.2f} (globo reventado)")
