@@ -26,7 +26,7 @@ FLAG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                          'eeg_grabar.flag')
 
 CANALES = ['Fz', 'FC3', 'FCz', 'FC4', 'Cz', 'C3', 'C4']
-INDICES = [0, 1, 2, 3, 4, 5, 7]  # 6=NC omitido
+INDICES = [6, 1, 2, 3, 4, 5, 7]  # 6=NC omitido
 
 COLORES = {
     'Fz' : '#FF1B6B',

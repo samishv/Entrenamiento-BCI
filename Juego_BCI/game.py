@@ -157,7 +157,7 @@ LSL_MARKER_SOURCE_ID = "rappingu-game-markers-v1"
 # El EEG (stream BCI_EEG_STREAM) llega directamente del Unicorn, no pasa por el juego.
 USAR_BCI = True                     # True: el globo revienta con la clasificación exitosa; False: con la tecla ESPACIO (modo original)
 BCI_SCRIPT = "bci_mi_online_integrated.py"                                   # ruta absoluta, o relativa a la carpeta del juego
-BCI_MODELO = os.path.join("modelos", r"C:\Users\lipsp\Documents\GitHub\Entrenamiento-BCI\Protocolo ERD_ERS\modelos_mi_finales\modelo_mi_SV1_logreg_combinado_reducido.joblib")   # paquete .joblib del participante
+BCI_MODELO = os.path.join("modelos", r"C:\Users\lipsp\Documents\GitHub\Entrenamiento-BCI\Protocolo ERD_ERS\modelos_mi_finales\modelo_mi_SV3_logreg_combinado_reducido.joblib")   # paquete .joblib del participante
 BCI_EEG_STREAM = "streamTEST"       # nombre del stream LSL del Unicorn
 BCI_RETARDO_INICIO_S = 0.0          # s tras CLASSIFICATION_START antes de evaluar (ese marcador cae ~4.8 s antes del beep de la tarea)
 CHALLENGE_START_MARKER_DELAY_S = 1.0  # Segundos tras el beep para enviar CHALLENGE_START

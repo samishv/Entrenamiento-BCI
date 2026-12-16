@@ -60,7 +60,7 @@ EEG_REFRESCO = 50             # ms
 
 # Orden de canales EXACTO usado en el entrenamiento (el paquete lo valida)
 CANALES = ['Fz', 'FC3', 'FCz', 'FC4', 'Cz', 'C3', 'C4']
-INDICES = [0, 1, 2, 3, 4, 5, 7]   # 6 = NC omitido
+INDICES = [6, 1, 2, 3, 4, 5, 7]   # 6 = NC omitido
 N_CH    = len(CANALES)
 
 K_CONSEC = 5                  # cuadros (de 100 ms) consecutivos con P>=umbral para decidir éxito

@@ -22,7 +22,7 @@ EEG_VENTANA  = 2000  # 8 s × 250 Hz
 EEG_REFRESCO = 50    # ms
 
 CANALES = ['Fz', 'FC3', 'FCz', 'FC4', 'Cz', 'C3', 'C4']
-INDICES = [0, 1, 2, 3, 4, 5, 7]  # 6=NC omitido
+INDICES = [6, 1, 2, 3, 4, 5, 7]  # 6=NC omitido
 
 COLORES = {
     'Fz' : '#FF1B6B',
