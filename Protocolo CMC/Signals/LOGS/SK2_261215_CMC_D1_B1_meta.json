@@ -1,0 +1,19 @@
+{
+  "pid": "SK2",
+  "sesion": "D1",
+  "bloque": "B1",
+  "seed": 1797371913,
+  "fps": 141.32777444515972,
+  "n_trials": 20,
+  "mvc_sobre_tara": 138.66727272727272,
+  "tara_raw": -1.25,
+  "ruido_tara_std": 1.6925940257222982,
+  "mvc_raw_absoluto": 137.41727272727272,
+  "obj_pct": 15.0,
+  "tol_pct": 3.0,
+  "puerto": "COM10",
+  "baud": 115200,
+  "eeg_stream": "streamTEST",
+  "block_start_lsl": 98972.7337876,
+  "block_start_wallclock": "2026-12-15T16:00:12.379"
+}
