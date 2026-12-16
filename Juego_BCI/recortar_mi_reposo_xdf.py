@@ -7,7 +7,9 @@ import csv
 import json
 from pathlib import Path
 import numpy as np
-
+SUJETO = 'SV1'
+RUTA_BASE = r"C:\Users\lrl13\OneDrive - Instituto Politecnico Nacional\TT1\Entrenamiento-BCI\Protocolo ERD_ERS\Signals"+"\\"
+DIRECCION_SALIDA = RUTA_BASE + SUJETO
 
 def event_name(value):
     if isinstance(value, (list, tuple, np.ndarray)):
@@ -50,7 +52,7 @@ def intervals(markers, starts, ends):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.ArgumentDefaultsHelpFormatter)
-    ap.add_argument('xdf', nargs='?', default=r"C:\Users\lrl13\OneDrive - Instituto Politecnico Nacional\TT1\Entrenamiento-BCI\Protocolo ERD_ERS\Signals\GAME RAPPINGU\SV1\DJ_B01.xdf", help='Grabación real .xdf de LabRecorder')
+    ap.add_argument('xdf', nargs='?', default=r"C:\Users\lrl13\OneDrive - Instituto Politecnico Nacional\TT1\Entrenamiento-BCI\Protocolo ERD_ERS\Signals\GAME RAPPINGU"+"\\"+SUJETO+"\\"+"DJ_B01.xdf", help='Grabación real .xdf de LabRecorder')
     ap.add_argument('--modo', choices=['intervalos','fijo','doble'], default='doble')
     ap.add_argument('--eeg-name', default='streamTEST')
     ap.add_argument('--markers-name', default=None)
@@ -62,7 +64,8 @@ def main():
     ap.add_argument('--canal', type=int, default=0, help='Índice del canal EEG, empezando en cero')
     ap.add_argument('--trials-grafica', type=int, default=5)
     ap.add_argument('--margen-grafica', type=float, default=0.5)
-    ap.add_argument('--salida', default='resultados_recortes')
+    ap.add_argument('--salida', default=DIRECCION_SALIDA, help='Directorio donde se creará la carpeta DJ')
+    ap.add_argument('--carpeta', default='DJ', help='Nombre de la carpeta que contendrá RE y MI')
     args = ap.parse_args()
     if args.modo in ('fijo','doble') and (args.pre < 0 or args.post < 0):
         ap.error('--pre y --post deben ser no negativos')
@@ -86,9 +89,12 @@ def main():
     refs = [t for t, ev in markers if ev == args.evento_referencia.upper()]
     if not refs:
         raise ValueError(f'No hay eventos {args.evento_referencia} en los marcadores.')
-    out = Path(args.salida)
+    
+    out = Path(args.salida) / args.carpeta
     out.mkdir(parents=True, exist_ok=True)
+    SUBCARPETAS = {'MI': 'MI', 'REPOSO': 'RE'}   # etiqueta del segmento -> carpeta
     records = []
+
     def save(trial, label, ref, a, b):
         mask = (ts >= a) & (ts < b)
         if not np.any(mask):
@@ -96,9 +102,13 @@ def main():
             return
         if a < ts[0] or b > ts[-1]:
             print(f'Aviso: ensayo {trial} {label} incompleto en los bordes del registro')
+        sub = out / SUBCARPETAS.get(label, label)
+        sub.mkdir(exist_ok=True)
         filename = f'trial_{trial:03d}_{label}.npy'
-        np.save(out / filename, signal[mask])
-        records.append([trial,label,ref,a-ref,b-ref,int(mask.sum()),filename])
+        np.save(sub / filename, signal[mask])
+        # Opcional: vector de tiempo relativo al marcador
+        # np.save(sub / f'trial_{trial:03d}_{label}_t.npy', ts[mask] - ref)
+        records.append([trial, label, ref, a-ref, b-ref, int(mask.sum()), f'{sub.name}/{filename}'])
 
     if args.modo == 'intervalos':
         mi = intervals(markers, {'CHALLENGE_START','MI_START'}, {'CHALLENGE_END','MI_END'})
