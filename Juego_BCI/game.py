@@ -70,11 +70,15 @@ MAX_SCORE_PER_CHALLENGE = math.ceil(1000 / TOTAL_CHALLENGES)    # Puntos máximo
 FPS = 60                                                        # Cuadros por segundo del juego
 
 # ===== TIEMPO PARA PULSAR (segundos) =====
-LEVEL_TIME_LIMITS = {               # {id_nivel: segundos}
-    1: 10,
-    2: 9,
+# Ajustes editables por nivel: segundos por desafio y probabilidad minima de MI.
+LEVEL_SETTINGS = {
+    1: {"time_limit": 10, "bci_umbral": 0.75},
+    2: {"time_limit": 9,  "bci_umbral": 0.78},
+    3: {"time_limit": 8,  "bci_umbral": 0.81},
+    4: {"time_limit": 7,  "bci_umbral": 0.84},
+    5: {"time_limit": 6,  "bci_umbral": 0.87},
+    6: {"time_limit": 5,  "bci_umbral": 0.90},
 }
-DEFAULT_LEVEL_TIME_LIMIT = 5        # Tiempo para los niveles que no estén en LEVEL_TIME_LIMITS
 
 # ===== COLORES DEL JUGADOR =====
 PLAYER_COLOR_PALETTES = {
@@ -117,7 +121,7 @@ FADE_MSG_DURATION = 0.5
 # Secuencia: [espera inicial] -> cierra -> [mano cerrada] -> abre -> [intervalo] -> repite
 HAND_START_DELAY_S = 1.0           # Tiempo entre el beep (llegada al desafío) y el inicio de la primera animación (mano abierta visible)
 HAND_FRAME_DURATION_S = 0.1        # Tiempo entre frames durante el cierre y la apertura
-HAND_CLOSED_HOLD_S = 2.5            # Tiempo que la mano permanece cerrada
+HAND_CLOSED_HOLD_S = 10.0            # Tiempo que la mano permanece cerrada
 HAND_REPEAT_INTERVAL_S = 1.0        # Tiempo entre que termina una animación (mano abierta) y empieza la siguiente
 HAND_CLOSED_FIRST_FRAME = 6         # Primer frame con la mano completamente cerrada (se cuenta desde 1)
 HAND_CLOSED_LAST_FRAME = 9          # Último frame con la mano completamente cerrada (se cuenta desde 1)
@@ -136,7 +140,7 @@ INTENSIDAD_ARIADNE = 50            # Intensidad de la vibración
 DELAY_ARIADNE = 200                 # Duración / retardo de la vibración (ms)
 BLE_SCAN_TIMEOUT = 10               # Segundos buscando el dispositivo
 VIB_INT_MIN = 25          # intensidad con 1 TRUE acumulado
-VIB_INT_MAX = 125         # intensidad con K_CONSEC TRUEs acumulados
+VIB_INT_MAX = 120         # intensidad con K_CONSEC TRUEs acumulados
 VIB_FRAME_MS = 160        # duración de cada pulso (un cuadro = 100 ms)
 
 # ===== CRONÓMETRO DE ETAPAS (CONSOLA) =====
@@ -161,7 +165,7 @@ BCI_MODELO = os.path.join("modelos", r"C:\Users\lipsp\Documents\GitHub\Entrenami
 BCI_EEG_STREAM = "streamTEST"       # nombre del stream LSL del Unicorn
 BCI_RETARDO_INICIO_S = 0.0          # s tras CLASSIFICATION_START antes de evaluar (ese marcador cae ~4.8 s antes del beep de la tarea)
 CHALLENGE_START_MARKER_DELAY_S = 1.0  # Segundos tras el beep para enviar CHALLENGE_START
-BCI_UMBRAL = 0.75 #None                   # None = umbral guardado en el .joblib (0.5)(0.75)
+BCI_UMBRAL = LEVEL_SETTINGS[1]["bci_umbral"]  # Valor inicial; cada nivel usa LEVEL_SETTINGS
 BCI_K_CONSEC = 8                    # 5 cuadros consecutivos de 100 ms para validar MI
 BCI_PRINT = True                    # Muestra en consola los resultados recibidos del decodificador
 BCI_VERBOSE = 2
@@ -245,7 +249,7 @@ class Game:
         self.reset_keys()
 
         # ===== MODO DE MANO =====
-        self.hand_mode = "DIESTRO"
+        self.hand_mode = "SIN MANO"
 
         # ===== PERSONALIZACIÓN DE COLOR DEL JUGADOR =====
         self.player_color_names = list(PLAYER_COLOR_PALETTES)
@@ -300,7 +304,7 @@ class Game:
 
         # ===== BCI (proceso independiente) =====
         self.bci = None
-        self._init_bci()
+        # El decodificador se inicia al comenzar la partida.
 
         # ===== BITMAP FONT =====
         self._font_metrics_cache = {}
@@ -315,6 +319,7 @@ class Game:
         self.bitmap_font_big = self._scale_font(self.bitmap_font, self.BITMAP_SCALE_BIG)
         self.bitmap_font_mid = self._scale_font(self.bitmap_font, self.BITMAP_SCALE_MID)
         self.bitmap_font_chibi = self._scale_font(self.bitmap_font, self.BITMAP_SCALE_CHIBI)
+        self.bitmap_font_white_chibi = self._scale_font(self.bitmap_font_white, self.BITMAP_SCALE_CHIBI_2)
 
         # ===== GAMER TAG (lo asigna el menú de configuración) =====
         self.gamer_tag = ""
@@ -357,6 +362,7 @@ class Game:
     BITMAP_SCALE_BIG = 5
     BITMAP_SCALE_MID = 2.3
     BITMAP_SCALE_CHIBI = 0.8
+    BITMAP_SCALE_CHIBI_2 = 0.5
     
     # # =============================================================
     # # MÉTRICAS VERTICALES DE LA FUENTE BITMAP
@@ -535,7 +541,7 @@ class Game:
         scaled_font = {}
         for ch, img in font.items():
             w, h = img.get_size()
-            scaled_font[ch] = pygame.transform.scale(img, (w * scale, h * scale))
+            scaled_font[ch] = pygame.transform.scale(img, (max(1, round(w * scale)), max(1, round(h * scale))))
         return scaled_font
 
     def _get_glyph_vertical_offset(self, ch, font):
@@ -947,7 +953,7 @@ class Game:
         bci = BCIProceso(
             os.path.join(base, BCI_SCRIPT), os.path.join(base, BCI_MODELO),
             BCI_EEG_STREAM, LSL_MARKER_STREAM_NAME,
-            retardo_s=BCI_RETARDO_INICIO_S, umbral=BCI_UMBRAL, k_consec=BCI_K_CONSEC, log=print,verbose=BCI_VERBOSE
+            retardo_s=BCI_RETARDO_INICIO_S, umbral=self.bci_umbral, k_consec=BCI_K_CONSEC, log=print,verbose=BCI_VERBOSE
         )
         if bci.iniciar():
             self.bci = bci
@@ -956,7 +962,10 @@ class Game:
 
     def detener_bci(self):
         if self.bci is not None:
-            self.bci.detener()
+            try:
+                self.bci.detener()
+            finally:
+                self.bci = None
 
     def _procesar_resultados_bci(self):
         """Aplica los resultados del decodificador (llamar una vez por frame)."""
@@ -992,7 +1001,8 @@ class Game:
         x = (n - 1) / (k - 1)                                   # 0 a 1
         f = (math.exp(VIB_CURVA * x) - 1) / (math.exp(VIB_CURVA) - 1) if VIB_CURVA > 0 else x
         intensidad = VIB_INT_MIN + f * (VIB_INT_MAX - VIB_INT_MIN)
-        self.send_vibration(intensidad, VIB_FRAME_MS)
+        if self.bluetooth_enabled:
+            self.send_vibration(intensidad, VIB_FRAME_MS)
     # =========================================================================
     # JUGADOR: COLOR Y MODO DE MANO
     # =========================================================================
@@ -1073,53 +1083,47 @@ class Game:
     def _get_hand_folder(self):
         if self.hand_mode == "ZURDO":
             return "entities/hand_left"
-        elif self.hand_mode == "SIN MANO":
+        if self.hand_mode == "SIN MANO":
             return "entities/hand_zero"
         return "entities/hand_right"
 
     def set_hand_mode(self, mode):
-        """Cambia el modo de mano y vuelve a cargar las imágenes correspondientes."""
+        """Actualiza una sola vez el modo y sus imagenes."""
         mode = mode.upper()
         if mode not in self.HAND_MODES:
             raise ValueError("El modo debe ser DIESTRO, ZURDO o SIN MANO")
-
-        self.hand_mode = mode
-        if self.hand_mode == "SIN MANO":
-            self.assets["hand"] = []
-        else:
-            self.assets["hand"] = load_images(self._get_hand_folder())
-
-        self.hand_frames = self.assets["hand"]
-        self._hand_restart()
-
         self.hand_mode = mode
         self.assets["hand"] = load_images(self._get_hand_folder())
         self.hand_frames = self.assets["hand"]
         self._hand_restart()
 
     def toggle_hand_mode(self, step=1):
-        """Avanza o retrocede entre DIESTRO -> ZURDO -> SIN MANO."""
-        idx = self.HAND_MODES.index(self.hand_mode) if self.hand_mode in self.HAND_MODES else 0
-        next_mode = self.HAND_MODES[(idx + step) % len(self.HAND_MODES)]
-        self.set_hand_mode(next_mode)
+        idx = self.HAND_MODES.index(self.hand_mode)
+        self.set_hand_mode(self.HAND_MODES[(idx + step) % len(self.HAND_MODES)])
 
     # =========================================================================
     # TEMA DE NIVEL Y FONDO PARALLAX
     # =========================================================================
     def apply_level_theme(self, level_id: int):
         self.current_level_theme = level_id
-        suffix = "" if level_id == 1 else "2"
-        self._reload_level_tiles(suffix)
+        self._reload_level_tiles(level_id)
 
-        bg_level_folder = "level1" if level_id == 1 else "level2"
+        bg_level_folder = f"level{level_id}"
         self._load_parallax_background(os.path.join("data", "images", "background", bg_level_folder))
 
-    def _reload_level_tiles(self, suffix: str):
+    def _reload_level_tiles(self, level_id: int):
+        """Carga los tiles propios del nivel, conservando las claves ice y water.
+
+        solidwater permanece compartido y se carga una sola vez en __init__.
+        """
         for key in ("ice", "water"):
-            base = f"tiles/{key}"
-            candidate = f"{base}{suffix}"
-            has_variant = os.path.isdir(os.path.join("data", "images", candidate))
-            self.assets[key] = load_images(candidate if has_variant else base)
+            folder = f"tiles/{key}_lvl{level_id}"
+            full_path = os.path.join("data", "images", folder)
+            if not os.path.isdir(full_path):
+                raise FileNotFoundError(
+                    f"No se encontro la carpeta de tiles para el nivel {level_id}: {full_path}"
+                )
+            self.assets[key] = load_images(folder)
 
     def _load_parallax_background(self, folder_path: str):
         self.bg_folder = folder_path
@@ -1254,13 +1258,16 @@ class Game:
     PLAYER_SIZE = (32, 48)
 
     def reset_level(self, level_id: int):
+        if level_id not in LEVEL_SETTINGS:
+            raise ValueError(f"Nivel no configurado: {level_id}")
         self.apply_level_theme(level_id)
         
         self.result_saved = False
         self._level_end_marker_sent = False
         self.balloons_broken = 0
 
-        self.time_limit = LEVEL_TIME_LIMITS.get(level_id, DEFAULT_LEVEL_TIME_LIMIT)
+        self.time_limit = LEVEL_SETTINGS[level_id]["time_limit"]
+        self.bci_umbral = LEVEL_SETTINGS[level_id]["bci_umbral"]
         self.time_left = self.time_limit
 
         self.tilemap = Tilemap(self, tile_size=self.TILE_SIZE)
@@ -1335,11 +1342,15 @@ class Game:
 
     def run(self):
         self.start_ble_if_needed()
-        self.reset_level(2 if self.selected_level == 2 else 1)
-        if self.bci is not None:
-            self.bci.vaciar()
+        self.detener_bci()
+        self.reset_level(self.selected_level)
+        self._init_bci()
         self.send_marker("LEVEL_START")
-        self._game_loop()
+        try:
+            self._game_loop()
+        finally:
+            self._send_level_end_once("PARTIDA_FINALIZADA")
+            self.detener_bci()
 
     def _is_end_screen(self):
         return self.state == self.WIN or (self.state == self.GAME_OVER and self.go_phase == "STOP")
@@ -1358,7 +1369,7 @@ class Game:
     
         now = datetime.now()
         nickname = self.gamer_tag.strip() or "SIN_NOMBRE"
-        level_name = "NIVEL 2" if self.selected_level == 2 else "NIVEL 1"
+        level_name = f"NIVEL {self.selected_level}"
         ariadne_status = "ON" if self.bluetooth_enabled else "OFF"
     
         row = [now.strftime("%Y-%m-%d"), now.strftime("%H:%M:%S"), nickname, level_name, result, self.balloons_broken, self.score, ariadne_status, self.hand_mode, self.player_color]
@@ -1459,7 +1470,8 @@ class Game:
         if self.state != self.WAITING or not self.active_challenge:
             return
 
-        self.send_vibration(INTENSIDAD_ARIADNE, DELAY_ARIADNE)
+        if self.bluetooth_enabled:
+            self.send_vibration(INTENSIDAD_ARIADNE, DELAY_ARIADNE)
         cur = self.current_challenge()
         if not cur:
             return
@@ -1470,7 +1482,11 @@ class Game:
 
         self._resolver_desafio("espacio pulsado (globo reventado)")
 
-    def mapear_constrain(self, x, in_min=BCI_UMBRAL, in_max=1, out_min=80, out_max=120):
+    def mapear_constrain(self, x, in_min=None, in_max=1, out_min=80, out_max=120):
+        if in_min is None:
+            in_min = self.bci_umbral
+        if in_max <= in_min:
+            raise ValueError("in_max debe ser mayor que in_min")
         x_limitado = max(min(x, in_max), in_min)  
         # Calcular el mapeo usando división entera 
         return (x_limitado - in_min) * (out_max - out_min) // (in_max - in_min) + out_min

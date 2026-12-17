@@ -607,10 +607,7 @@ class ConfigMenu(Menu):
 
 # ===== VENTANA NIVELES =====
 class LevelsMenu(Menu):
-
-    # =========================================================
-    # DISTRIBUCION VISUAL DEL MENU DE NIVELES
-    # =========================================================
+    """Seis niveles distribuidos en dos filas de tres tarjetas."""
     TITLE_Y = 20
     TITLE_SCALE = 1.5
     DECORATION_LINE_Y = 40
@@ -621,138 +618,86 @@ class LevelsMenu(Menu):
     RIGHT_LINE_END_X = 305
     SNOWFLAKE_SIZE = 16
     SNOWFLAKE_IMAGE_PATH = os.path.join("data", "images", "menu", "snowflake.png")
-    LEVEL_1_X = 120
-    LEVEL_2_X = 360
-    LEVEL_CARDS_Y = 79
-    LEVEL_CARD_WIDTH = 180
-    LEVEL_CARD_HEIGHT = 120
+    LEVEL_CENTERS_X = (90, 240, 390)
+    LEVEL_ROWS_Y = (65, 153)
+    LEVEL_CARD_WIDTH = 112
+    LEVEL_CARD_HEIGHT = 64
     LEVEL_CARD_PADDING = 5
-    LEVEL_LABEL_Y = 212
+    LEVEL_LABEL_OFFSET_Y = 74
     BACK_TEXT_SCALE = 0.7
-    BACK_Y = 250
+    BACK_Y = 255
     CARD_BORDER_WIDTH = 2
-    LEVEL_1_BASE_COLOR = (50, 90, 120)
-    LEVEL_2_BASE_COLOR = (50, 90, 120)
+    LEVEL_BASE_COLOR = (50, 90, 120)
 
     def __init__(self, game):
         super().__init__(game)
-        self.options = ["NIVEL 1", "NIVEL 2", "VOLVER"]
+        self.options = [f"NIVEL {i}" for i in range(1, 7)] + ["VOLVER"]
         self.index = 0
-        self.snowflake_image = self._load_menu_image(self.SNOWFLAKE_IMAGE_PATH,(self.SNOWFLAKE_SIZE, self.SNOWFLAKE_SIZE),)
+        self.snowflake_image = self._load_menu_image(
+            self.SNOWFLAKE_IMAGE_PATH, (self.SNOWFLAKE_SIZE, self.SNOWFLAKE_SIZE))
         self.level_preview_layers = {
-            1: self._load_level_preview_layers(1),
-            2: self._load_level_preview_layers(2),
+            level: self._load_level_preview_layers(level) for level in range(1, 7)
         }
 
     def _load_level_preview_layers(self, level_id):
-        """ Carga las cuatro imágenes correspondientes al nivel indicado. """
-        folder_name = f"level{level_id}"
-        folder_path = os.path.join("data", "images", "background", folder_name,)
-        inner_width = self.LEVEL_CARD_WIDTH - (self.LEVEL_CARD_PADDING * 2)
-        inner_height = self.LEVEL_CARD_HEIGHT - (self.LEVEL_CARD_PADDING * 2)
+        folder = os.path.join("data", "images", "background", f"level{level_id}")
+        size = (self.LEVEL_CARD_WIDTH - 2 * self.LEVEL_CARD_PADDING,
+                self.LEVEL_CARD_HEIGHT - 2 * self.LEVEL_CARD_PADDING)
         layers = []
-
-        for image_number in range(1, 5):
-            image_path = os.path.join(folder_path,f"{image_number:02d}.png",)
-            image = pygame.image.load(image_path).convert_alpha()
-            image = pygame.transform.scale(image,(inner_width, inner_height),)
-            layers.append(image)
+        for number in range(1, 5):
+            path = os.path.join(folder, f"{number:02d}.png")
+            layers.append(self._load_menu_image(path, size))
         return layers
 
-    def _get_level_card_rect(self, center_x):
-        """ Devuelve el rectángulo completo de una tarjeta """
-        return pygame.Rect(center_x - self.LEVEL_CARD_WIDTH // 2, self.LEVEL_CARDS_Y, self.LEVEL_CARD_WIDTH, self.LEVEL_CARD_HEIGHT,)
-
-    def _draw_level_card(self, level_id, center_x, base_color):
-        """ Dibuja una tarjeta de nivel """
-        card_rect = self._get_level_card_rect(center_x)
-        inner_rect = card_rect.inflate(-(self.LEVEL_CARD_PADDING * 2), -(self.LEVEL_CARD_PADDING * 2))
-        pygame.draw.rect(self.game.display, base_color, card_rect)
-
+    def _option_rect(self, level_id):
+        row, col = divmod(level_id - 1, 3)
+        cx = self.LEVEL_CENTERS_X[col]
+        y = self.LEVEL_ROWS_Y[row]
+        card = pygame.Rect(cx - self.LEVEL_CARD_WIDTH // 2, y,
+                           self.LEVEL_CARD_WIDTH, self.LEVEL_CARD_HEIGHT)
+        pygame.draw.rect(self.game.display, self.LEVEL_BASE_COLOR, card)
+        inner = card.inflate(-2 * self.LEVEL_CARD_PADDING, -2 * self.LEVEL_CARD_PADDING)
         for layer in self.level_preview_layers[level_id]:
-            self.game.display.blit(layer, inner_rect.topleft)
-
-        pygame.draw.rect(self.game.display, (255, 255, 255), card_rect, self.CARD_BORDER_WIDTH)
-        return card_rect
-
-    def _draw_level_label(self, text, center_x):
-        """ Dibuja el nombre del nivel debajo de su tarjeta. """
-        label = self.game.render_bitmap_text_surface(text, self.game.bitmap_font_white, spacing=self.game.bitmap_spacing,)
-        label_rect = label.get_rect(center=(center_x, self.LEVEL_LABEL_Y))
+            self.game.display.blit(layer, inner.topleft)
+        pygame.draw.rect(self.game.display, (255, 255, 255), card, self.CARD_BORDER_WIDTH)
+        label = self.game.render_bitmap_text_surface(
+            f"Nivel {level_id}", self.game.bitmap_font_white_chibi,
+            spacing=self.game.bitmap_spacing)
+        label_rect = label.get_rect(center=(cx, y + self.LEVEL_LABEL_OFFSET_Y))
         self.game.display.blit(label, label_rect)
-        return label_rect
+        return card.union(label_rect)
 
     def display_menu(self):
         self.run_display = True
-        
-        while self.run_display:
+        while self.run_display and self.game.running:
             self.game.check_events()
+            if not self.game.running:
+                break
             self.check_input()
             self.game.display.blit(self.game.menu_bg, (0, 0))
-            mid_w, _ = self.game.display.get_rect().center
-
-            # --- TITULO
             self._draw_secondary_title("NIVELES")
-
-            # --- TARJETAS DE LOS NIVELES
-            level_1_card_rect = self._draw_level_card(level_id=1,center_x=self.LEVEL_1_X,base_color=self.LEVEL_1_BASE_COLOR,)
-            level_2_card_rect = self._draw_level_card(level_id=2,center_x=self.LEVEL_2_X,base_color=self.LEVEL_2_BASE_COLOR,)
-
-            # --- NOMBRES DE LOS NIVELES
-            level_1_label_rect = self._draw_level_label("NIVEL 1",self.LEVEL_1_X,)
-            level_2_label_rect = self._draw_level_label("NIVEL 2",self.LEVEL_2_X,)
-
-            # --- OPCION VOLVER
-            volver_rect = self._draw_scaled_back_option(mid_w)
-
-            # --- AREAS UTILIZADAS POR EL CURSOR
-            level_1_option_rect = level_1_card_rect.union(level_1_label_rect)
-            level_2_option_rect = level_2_card_rect.union(level_2_label_rect)
-            option_rects = [level_1_option_rect,level_2_option_rect,volver_rect,]
-            
-            self.draw_cursor(option_rects[self.index])
+            rects = [self._option_rect(i) for i in range(1, 7)]
+            rects.append(self._draw_scaled_back_option(self.game.display.get_width() // 2))
+            self.draw_cursor(rects[self.index])
             self.blit_screen()
 
     def check_input(self):
-        """ Distribucion de las opciones: NIVEL 1  <-->  NIVEL 2 y VOLVER """
-
-        # --- NAVEGACION VERTICAL
-        if self.game.DOWN_KEY:
-            if self.index == 0 or self.index == 1:
-                self.index = 2
-        elif self.game.UP_KEY:
-            if self.index == 2:
-                self.index = 0
-
-        # --- NAVEGACION HORIZONTAL
-        elif self.game.RIGHT_KEY:
-            if self.index == 0:
-                self.index = 1
-            elif self.index == 1:
-                self.index = 0
-        elif self.game.LEFT_KEY:
-            if self.index == 1:
-                self.index = 0
-            elif self.index == 0:
-                self.index = 1
-
-        # --- REGRESAR CON ESC
         if self.game.BACK_KEY:
             self.game.curr_menu = self.game.main_menu
             self.run_display = False
             return
-
-        # ---SELECCIONAR CON ENTER
+        if self.game.DOWN_KEY:
+            self.index = 6 if self.index >= 3 else self.index + 3
+        elif self.game.UP_KEY:
+            self.index = 3 if self.index == 6 else max(0, self.index - 3)
+        elif self.game.RIGHT_KEY and self.index < 6:
+            self.index = (self.index // 3) * 3 + (self.index + 1) % 3
+        elif self.game.LEFT_KEY and self.index < 6:
+            self.index = (self.index // 3) * 3 + (self.index - 1) % 3
         if self.game.START_KEY:
-            choice = self.options[self.index]
-            if choice == "VOLVER":
+            if self.index == 6:
                 self.game.curr_menu = self.game.main_menu
-                self.run_display = False
-            elif choice == "NIVEL 1":
-                self.game.selected_level = 1
+            else:
+                self.game.selected_level = self.index + 1
                 self.game.playing = True
-                self.run_display = False
-            elif choice == "NIVEL 2":
-                self.game.selected_level = 2
-                self.game.playing = True
-                self.run_display = False
+            self.run_display = False
