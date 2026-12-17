@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 import numpy as np
 
-SUJETO = 'SK2'
+SUJETO = 'SV3'
 RUTA_BASE = r"C:\Users\lrl13\OneDrive - Instituto Politecnico Nacional\TT1\Entrenamiento-BCI\Protocolo ERD_ERS\Signals"+"\\"
 DIRECCION_SALIDA = RUTA_BASE + SUJETO
 # Carpeta con los .xdf del participante (todos los bloques)
@@ -57,15 +57,18 @@ def intervals(markers, starts, ends):
 
 
 def nombre_bloque(path):
-    """Extrae el bloque del nombre del archivo: DJ_B01.xdf -> 'B01'. Si no hay, usa el nombre sin extensión."""
-    m = re.search(r'B\d+', path.stem, re.IGNORECASE)
+    """Extrae sesión y bloque: DJ1_B01.xdf -> 'DJ1_B01' (también DJ_B01 -> 'DJ_B01')."""
+    m = re.search(r'(?:[A-Za-z]+\d*_)?B\d+', path.stem, re.IGNORECASE)
     return m.group(0).upper() if m else path.stem
 
 
 def clave_bloque(path):
-    """Orden numérico por bloque (B2 antes que B10)."""
-    m = re.search(r'B(\d+)', path.stem, re.IGNORECASE)
-    return (int(m.group(1)) if m else 10**9, path.name)
+    """Orden numérico: primero por sesión (DJ1, DJ2...), luego por bloque (B2 antes que B10)."""
+    s = re.search(r'[A-Za-z]+(\d+)_B', path.stem)
+    b = re.search(r'_B(\d+)', path.stem, re.IGNORECASE)
+    return (int(s.group(1)) if s else 0,
+            int(b.group(1)) if b else 10**9,
+            path.name)
 
 
 def procesar_archivo(xdf_path, bloque, args, out):
