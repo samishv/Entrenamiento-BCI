@@ -20,17 +20,16 @@ plt.close('all')
 # CONFIGURACIÓN
 # ─────────────────────────────────────────────────────────────────────────────
 
-RUTA_NPY = r"C:\Users\VAIO\Desktop\TT\Entrenamiento-BCI\Protocolo ERD_ERS\Signals\SK1\MI\D0_B1_trial025_MI.npy"
-
+RUTA_NPY = r"D:\luiso\Documentos\Luis\UPIITA\TT\Entrenamiento-BCI\Protocolo ERD_ERS\Signals\SK3\MI\D2_B2\D2_B2_trial020_MI.npy"
 FS = 250
 
 SEGUNDO_INICIO = 0
 SEGUNDO_FIN = 11
 
-TICKAZOS_LABEL = 3.0
+TICKAZOS_LABEL = 1.0
 
-VENTANA_X = 19
-VENTANA_Y = 9.5
+VENTANA_X = 16
+VENTANA_Y = 10
 
 CANALES = ['Fz', 'FC3', 'FCz', 'FC4', 'Cz', 'C3', 'C4']
 
