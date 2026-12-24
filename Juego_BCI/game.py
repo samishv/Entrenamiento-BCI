@@ -21,7 +21,7 @@ from bleak import BleakClient, BleakScanner
 from scripts.utils import load_images, Animation
 from scripts.entities import Player
 from scripts.tilemap import Tilemap
-from menu import MainMenu, ConfigMenu, LevelsMenu
+from menu import MainMenu, ConfigMenu, LevelsMenu, LeaderboardMenu
 from bci_cliente import BCIProceso
 
 # =============================================================================
@@ -59,7 +59,7 @@ os.environ.pop("SDL_VIDEO_CENTERED", None)
 # =============================================================================
 
 # ===== JUGABILIDAD =====
-AUTO_SPEED = 1                                                  # Velocidad del autorun (px por frame) ERA 2
+AUTO_SPEED = 10                                                  # Velocidad del autorun (px por frame) ERA 2
 FAIL_RETURN_SPEED = 1                                           # Velocidad del autorun mientras el jugador se recupera de un fallo ERA 1.2
 TOTAL_CHALLENGES = 5                                            # Cantidad de desafíos (globos) por nivel
 FIRST_STOP_TILE = 38                                            # Tile donde se detiene el jugador en el primer desafío
@@ -149,7 +149,7 @@ STAGE_BASELINE_END = "HIDDEN"       # "HIDDEN": el baseline termina cuando el cu
                                     # "FADING_OUT": termina cuando el cuadro empieza a desvanecerse
 
 # ===== MARCADORES LSL PARA SINCRONIZACION EEG =====
-LSL_MARKERS_ENABLED = True
+LSL_MARKERS_ENABLED = False
 LSL_MARKERS_PRINT = False             # True: muestra banderas en consola; False: las envia sin imprimir
 LSL_MARKER_STREAM_NAME = "Rappingu_Markers"
 LSL_MARKER_STREAM_TYPE = "Markers"
@@ -159,7 +159,7 @@ LSL_MARKER_SOURCE_ID = "rappingu-game-markers-v1"
 # El juego lanza bci_mi_online_integrated.py como proceso independiente, le envía los marcadores
 # (LEVEL_START, CLASSIFICATION_START, CHALLENGE_END, LEVEL_END) y recibe su resultado por LSL ('MI_pred').
 # El EEG (stream BCI_EEG_STREAM) llega directamente del Unicorn, no pasa por el juego.
-USAR_BCI = True                     # True: el globo revienta con la clasificación exitosa; False: con la tecla ESPACIO (modo original)
+USAR_BCI = False                     # True: el globo revienta con la clasificación exitosa; False: con la tecla ESPACIO (modo original)
 BCI_SCRIPT = "bci_mi_online_integrated.py"                                   # ruta absoluta, o relativa a la carpeta del juego
 BCI_MODELO = os.path.join("modelos", r"C:\Users\lipsp\Documents\GitHub\Entrenamiento-BCI\Protocolo ERD_ERS\modelos_mi_finales\modelo_mi_SV3_logreg_combinado_reducido.joblib")   # paquete .joblib del participante
 BCI_EEG_STREAM = "streamTEST"       # nombre del stream LSL del Unicorn
@@ -167,7 +167,7 @@ BCI_RETARDO_INICIO_S = 0.0          # s tras CLASSIFICATION_START antes de evalu
 CHALLENGE_START_MARKER_DELAY_S = 1.0  # Segundos tras el beep para enviar CHALLENGE_START
 BCI_UMBRAL = LEVEL_SETTINGS[1]["bci_umbral"]  # Valor inicial; cada nivel usa LEVEL_SETTINGS
 BCI_K_CONSEC = 8                    # 5 cuadros consecutivos de 100 ms para validar MI
-BCI_PRINT = True                    # Muestra en consola los resultados recibidos del decodificador
+BCI_PRINT = False                    # Muestra en consola los resultados recibidos del decodificador
 BCI_VERBOSE = 2
 
 # ===== BEEP DE INICIO DE TAREA =====
@@ -182,7 +182,7 @@ BEEP_AUDIO_DEVICE = None            # None = salida de audio predeterminada del 
 
 # ===== GUARDADO DE RESULTADOS =====
 SCORES_FOLDER_NAME = "scores"
-SCORES_FILE_NAME = "historial_partidas.csv"
+SCORES_FILE_NAME = "historial_partidas_entrenamientos.csv"
 
 SCORES_HEADERS = [
     "Fecha",
@@ -242,6 +242,7 @@ class Game:
         self.main_menu = MainMenu(self)
         self.config_menu = ConfigMenu(self)
         self.levels_menu = LevelsMenu(self)
+        self.leaderboard_menu = LeaderboardMenu(self)
         self.curr_menu = self.main_menu
         self.selected_level = 1
 
@@ -1341,6 +1342,21 @@ class Game:
     WIN_END_TILE = TOTAL_CHALLENGES*60 + 8   # Tile de la meta del nivel
 
     def run(self):
+        """Navegacion entre menus y partidas, con cierre limpio."""
+        try:
+            while self.running:
+                self.playing = False
+                self.curr_menu.display_menu()
+                if not self.running:
+                    break
+                if self.playing:
+                    self._run_selected_level()
+        finally:
+            self.detener_bci()
+            self.stop_ble()
+            pygame.quit()
+
+    def _run_selected_level(self):
         self.start_ble_if_needed()
         self.detener_bci()
         self.reset_level(self.selected_level)
@@ -1351,6 +1367,8 @@ class Game:
         finally:
             self._send_level_end_once("PARTIDA_FINALIZADA")
             self.detener_bci()
+            self.playing = False
+            self.curr_menu = self.main_menu
 
     def _is_end_screen(self):
         return self.state == self.WIN or (self.state == self.GAME_OVER and self.go_phase == "STOP")
@@ -2454,7 +2472,6 @@ class Game:
             if event.type == pygame.QUIT:
                 self.running = False
                 self.playing = False
-                pygame.quit()
                 return
 
             if event.type == pygame.TEXTINPUT:

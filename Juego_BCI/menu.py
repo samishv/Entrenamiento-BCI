@@ -1,6 +1,10 @@
 import os
 import sys
 import pygame
+import csv
+import re
+import unicodedata
+from collections import defaultdict
 
 ENTORNO = "vscode"   # "vscode" | "spyder"
 
@@ -101,13 +105,19 @@ class MainMenu(Menu):
     DECORATION_LINE_WIDTH = 2
 
     # --- TARJETAS
-    LEVELS_CARD_X = 140
-    CONFIG_CARD_X = 340
+    LEVELS_CARD_X = 85
+    CONFIG_CARD_X = 240
+    LEADERBOARD_CARD_X = 395
     CARDS_Y = 85
-    CARD_WIDTH = 130
+    CARD_WIDTH = 120
     CARD_HEIGHT = 130
+    
     CARD_BACKGROUND_COLOR = (50, 90, 120)
+    # CARD_BACKGROUND_COLOR = (0, 0, 0)
+    CARD_BACKGROUND_ALPHA = 100
+    
     CARD_BORDER_COLOR = (255, 255, 255)
+    CARD_BORDER_ALPHA = 200
     CARD_BORDER_WIDTH = 2
 
     # --- IMAGENES DENTRO DE LAS TARJETAS
@@ -124,20 +134,46 @@ class MainMenu(Menu):
     MOVE_CONTROL_X = 200
     ACCEPT_CONTROL_X = 280
 
+    # ===== CIERRE MANTENIENDO ESC EN MENU PRINCIPAL =====
+    EXIT_HOLD_SECONDS = 1        # Tiempo necesario para salir
+    EXIT_PANEL_CENTER_X = 240      # Posicion horizontal del centro
+    EXIT_PANEL_CENTER_Y = 135      # Posicion vertical del centro
+    EXIT_PANEL_WIDTH = 250
+    EXIT_PANEL_HEIGHT = 50
+    EXIT_PANEL_COLOR = (0, 0, 0)
+    EXIT_PANEL_ALPHA = 175         # 0 transparente, 255 opaco
+    EXIT_PANEL_RADIUS = 5
+    EXIT_TEXT = "MANTEN ESC PARA SALIR"
+    EXIT_TEXT_SCALE = 1.0
+    EXIT_TEXT_OFFSET_Y = -10        # Respecto al centro del panel
+    EXIT_TEXT_COLOR = (255, 255, 255)
+    EXIT_BAR_WIDTH = 210
+    EXIT_BAR_HEIGHT = 10
+    EXIT_BAR_OFFSET_Y = 10          # Respecto al centro del panel
+    EXIT_BAR_BACKGROUND = (35, 55, 75)
+    EXIT_BAR_FILL = (125, 215, 245)
+    EXIT_BAR_BORDER = (255, 255, 255)
+    EXIT_BAR_BORDER_WIDTH = 1
+
     # =========================================================
     # RUTAS DE LAS IMAGENES
     # =========================================================
     MAP_IMAGE_PATH = os.path.join("data", "images", "menu", "map.png")
     GEAR_IMAGE_PATH = os.path.join("data", "images", "menu", "gear.png")
+    LEADERBOARD_IMAGE_PATH = os.path.join("data", "images", "menu", "leaderboard.png")
     MOUNTAIN_IMAGE_PATH = os.path.join("data", "images", "menu", "snowflake.png")
 
     def __init__(self, game):
         super().__init__(game)
-        self.options = ["NIVELES","CONFIG.",]
+        self.options = ["NIVELES", "CONFIG.", "LEADERBOARD"]
         self.index = 0
+        self.exit_hold_start_ms = None
+        self.exit_esc_down = False
+        self.exit_text_font = None
 
         self.map_image = self._load_menu_image(self.MAP_IMAGE_PATH,(self.CARD_IMAGE_WIDTH, self.CARD_IMAGE_HEIGHT),)
         self.gear_image = self._load_menu_image(self.GEAR_IMAGE_PATH,(self.CARD_IMAGE_WIDTH, self.CARD_IMAGE_HEIGHT),)
+        self.leaderboard_image = self._load_menu_image(self.LEADERBOARD_IMAGE_PATH,(self.CARD_IMAGE_WIDTH, self.CARD_IMAGE_HEIGHT),)
         self.mountain_image = self._load_menu_image(self.MOUNTAIN_IMAGE_PATH,(self.MOUNTAIN_WIDTH, self.MOUNTAIN_HEIGHT),)
 
     def _load_menu_image(self, image_path, image_size):
@@ -182,15 +218,30 @@ class MainMenu(Menu):
     def _draw_card(self, center_x, image, label_text):
         """Dibuja una tarjeta completa (Fondo, Icono, Nombre, Borde)."""
         card_rect = self._get_card_rect(center_x)
-        pygame.draw.rect(self.game.display, self.CARD_BACKGROUND_COLOR, card_rect)
+        # Fondo con transparencia
+        fondo = pygame.Surface(card_rect.size, pygame.SRCALPHA)
+        fondo.fill((*self.CARD_BACKGROUND_COLOR, self.CARD_BACKGROUND_ALPHA))
+        self.game.display.blit(fondo, card_rect.topleft)
+        # Imagen
         image_rect = image.get_rect(center=(center_x, self.CARD_IMAGE_Y))
         self.game.display.blit(image, image_rect)
+        # Nombre
         label = self.game.render_bitmap_text_surface(
-            label_text, self.game.bitmap_font_white, spacing=self.game.bitmap_spacing
+            label_text,
+            self.game.bitmap_font_white,
+            spacing=self.game.bitmap_spacing
         )
         label_rect = label.get_rect(center=(center_x, self.CARD_LABEL_Y))
         self.game.display.blit(label, label_rect)
-        pygame.draw.rect(self.game.display, self.CARD_BORDER_COLOR, card_rect, self.CARD_BORDER_WIDTH)
+        # Borde con transparencia independiente
+        borde = pygame.Surface(card_rect.size, pygame.SRCALPHA)
+        pygame.draw.rect(
+            borde,
+            (*self.CARD_BORDER_COLOR, self.CARD_BORDER_ALPHA),
+            borde.get_rect(),
+            self.CARD_BORDER_WIDTH
+        )
+        self.game.display.blit(borde, card_rect.topleft)
         return card_rect.union(label_rect)
 
     def _draw_controls(self):
@@ -207,10 +258,65 @@ class MainMenu(Menu):
         self.game.display.blit(move_text, move_rect)
         self.game.display.blit(accept_text, accept_rect)
 
+    def _update_exit_hold(self):
+        """Detecta ESC continuo y cancela si se suelta o pierde el foco."""
+        if not pygame.key.get_focused():
+            self.exit_hold_start_ms = None
+            self.exit_esc_down = False
+            return
+        if not self.exit_esc_down or not pygame.key.get_pressed()[pygame.K_ESCAPE]:
+            self.exit_hold_start_ms = None
+            self.exit_esc_down = False
+            return
+        if self.exit_hold_start_ms is None:
+            self.exit_hold_start_ms = pygame.time.get_ticks()
+        if pygame.time.get_ticks() - self.exit_hold_start_ms >= max(0.1, self.EXIT_HOLD_SECONDS) * 1000:
+            self.game.running = False
+            self.run_display = False
+
+    def _draw_exit_indicator(self):
+        if self.exit_hold_start_ms is None:
+            return
+        duration_ms = max(100, self.EXIT_HOLD_SECONDS * 1000)
+        progress = max(0.0, min(1.0, (pygame.time.get_ticks() - self.exit_hold_start_ms) / duration_ms))
+        panel = pygame.Rect(0, 0, max(1, self.EXIT_PANEL_WIDTH), max(1, self.EXIT_PANEL_HEIGHT))
+        panel.center = (self.EXIT_PANEL_CENTER_X, self.EXIT_PANEL_CENTER_Y)
+        overlay = pygame.Surface(panel.size, pygame.SRCALPHA)
+        pygame.draw.rect(overlay, (*self.EXIT_PANEL_COLOR, max(0, min(255, self.EXIT_PANEL_ALPHA))),
+                         overlay.get_rect(), border_radius=max(0, self.EXIT_PANEL_RADIUS))
+        self.game.display.blit(overlay, panel.topleft)
+        # Se reutiliza la fuente bitmap existente y se colorea sin suavizado.
+        text = self.game.render_bitmap_text_surface(self.EXIT_TEXT, self.game.bitmap_font_white,
+                                                     spacing=self.game.bitmap_spacing)
+        text = self._scale_pixel_surface(text, self.EXIT_TEXT_SCALE)
+        if self.EXIT_TEXT_COLOR != (255, 255, 255):
+            mask = pygame.mask.from_surface(text)
+            text = mask.to_surface(setcolor=(*self.EXIT_TEXT_COLOR, 255), unsetcolor=(0, 0, 0, 0)).convert_alpha()
+        self.game.display.blit(text, text.get_rect(center=(panel.centerx, panel.centery + self.EXIT_TEXT_OFFSET_Y)))
+        bar = pygame.Rect(0, 0, max(1, self.EXIT_BAR_WIDTH), max(1, self.EXIT_BAR_HEIGHT))
+        bar.center = (panel.centerx, panel.centery + self.EXIT_BAR_OFFSET_Y)
+        pygame.draw.rect(self.game.display, self.EXIT_BAR_BACKGROUND, bar)
+        fill_width = round(bar.width * progress)
+        if fill_width:
+            pygame.draw.rect(self.game.display, self.EXIT_BAR_FILL,
+                             (bar.x, bar.y, fill_width, bar.height))
+        if self.EXIT_BAR_BORDER_WIDTH > 0:
+            pygame.draw.rect(self.game.display, self.EXIT_BAR_BORDER, bar, self.EXIT_BAR_BORDER_WIDTH)
+
     def display_menu(self):
         self.run_display = True
-        while self.run_display:
+        self.exit_hold_start_ms = None
+        self.exit_esc_down = False
+        while self.run_display and self.game.running:
             self.game.check_events()
+            if not self.game.running:
+                break
+            # BACK_KEY no se usa en este menu: ESC solo inicia la salida prolongada.
+            if self.game.BACK_KEY and pygame.key.get_focused():
+                self.exit_esc_down = True
+            self._update_exit_hold()
+            if not self.game.running:
+                break
             self.check_input()
 
             self.game.display.blit(self.game.menu_bg, (0, 0))
@@ -220,29 +326,28 @@ class MainMenu(Menu):
             levels_option_rect = self._draw_card(center_x=self.LEVELS_CARD_X, image=self.map_image, label_text="NIVELES")
             config_option_rect = self._draw_card(center_x=self.CONFIG_CARD_X, image=self.gear_image, label_text="CONFIG.")
 
-            option_rects = [levels_option_rect, config_option_rect]
+            leaderboard_option_rect = self._draw_card(center_x=self.LEADERBOARD_CARD_X, image=self.leaderboard_image, label_text="RANK")
+            option_rects = [levels_option_rect, config_option_rect, leaderboard_option_rect]
             self.draw_cursor(option_rects[self.index])
             self._draw_controls()
+            self._draw_exit_indicator()
             self.blit_screen()
 
     def check_input(self):
-        """ Distribución horizontal: NIVELES  <---->  CONFIGURACION """
-        if self.game.RIGHT_KEY:
-            self.index = 1
-        elif self.game.LEFT_KEY:
-            self.index = 0
-        elif self.game.DOWN_KEY or self.game.UP_KEY:
-            self.index = 1 - self.index
-
+        """Navegacion circular entre las tres tarjetas."""
+        if self.game.RIGHT_KEY or self.game.DOWN_KEY:
+            self.index = (self.index + 1) % len(self.options)
+        elif self.game.LEFT_KEY or self.game.UP_KEY:
+            self.index = (self.index - 1) % len(self.options)
         if self.game.START_KEY:
             choice = self.options[self.index]
-
             if choice == "NIVELES":
                 self.game.curr_menu = self.game.levels_menu
-                self.run_display = False
             elif choice == "CONFIG.":
                 self.game.curr_menu = self.game.config_menu
-                self.run_display = False
+            else:
+                self.game.curr_menu = self.game.leaderboard_menu
+            self.run_display = False
 
 
 # ===== VENTANA MENU DE CONFIG =====
@@ -619,11 +724,11 @@ class LevelsMenu(Menu):
     SNOWFLAKE_SIZE = 16
     SNOWFLAKE_IMAGE_PATH = os.path.join("data", "images", "menu", "snowflake.png")
     LEVEL_CENTERS_X = (90, 240, 390)
-    LEVEL_ROWS_Y = (65, 153)
-    LEVEL_CARD_WIDTH = 112
-    LEVEL_CARD_HEIGHT = 64
+    LEVEL_ROWS_Y = (65-1, 153+1)
+    LEVEL_CARD_WIDTH = 128
+    LEVEL_CARD_HEIGHT = 72
     LEVEL_CARD_PADDING = 5
-    LEVEL_LABEL_OFFSET_Y = 74
+    LEVEL_LABEL_OFFSET_Y = 80
     BACK_TEXT_SCALE = 0.7
     BACK_Y = 255
     CARD_BORDER_WIDTH = 2
@@ -701,3 +806,204 @@ class LevelsMenu(Menu):
                 self.game.selected_level = self.index + 1
                 self.game.playing = True
             self.run_display = False
+
+
+# ===== LEADERBOARD =====
+class LeaderboardMenu(Menu):
+    """Clasificacion historica, calculada al entrar a este submenu."""
+    TITLE_Y = 20
+    TITLE_SCALE = 1.5
+    DECORATION_LINE_Y = 40
+    DECORATION_LINE_WIDTH = 2
+    LEFT_LINE_START_X = 112
+    LEFT_LINE_END_X = 225
+    RIGHT_LINE_START_X = 255
+    RIGHT_LINE_END_X = 368
+    SNOWFLAKE_SIZE = 16
+    SNOWFLAKE_IMAGE_PATH = os.path.join("data", "images", "menu", "snowflake.png")
+    SELECTOR_Y = 75
+    SELECTOR_SCALE = 1.0
+    TABLE_X = 8
+    TABLE_Y = 100
+    TABLE_WIDTH = 464
+    HEADER_HEIGHT = 23
+    ROW_HEIGHT = 27
+    TABLE_TEXT_SCALE = 1.0
+    BACK_TEXT_SCALE = 0.7
+    BACK_Y = 270
+    PANEL_COLOR = (35, 65, 88, 0)
+    HEADER_COLOR = (50, 90, 120,0 )
+    MODES = ["GENERAL"] + [f"NIVEL {i}" for i in range(1, 7)]
+
+    def __init__(self, game):
+        super().__init__(game)
+        self.mode_index = 0
+        self.rows = []
+        self.error = None
+        self.snowflake_image = self._load_menu_image(
+            self.SNOWFLAKE_IMAGE_PATH, (self.SNOWFLAKE_SIZE, self.SNOWFLAKE_SIZE))
+
+    @staticmethod
+    def _normalized(value):
+        value = unicodedata.normalize("NFKC", str(value or "")).strip()
+        return " ".join(value.split()).casefold()
+
+    @staticmethod
+    def _number(value):
+        try:
+            return float(str(value).strip().replace(",", "."))
+        except (ValueError, TypeError):
+            return None
+
+    def _reload_scores(self):
+        """Lee el CSV de nuevo, sin mantener cache de partidas entre visitas."""
+        self.rows = []
+        self.error = None
+        _, path = self.game._get_scores_file_path()
+        if not os.path.isfile(path):
+            return
+        try:
+            with open(path, "r", encoding="utf-8-sig", newline="") as file:
+                sample = file.read(4096)
+                file.seek(0)
+                try:
+                    dialect = csv.Sniffer().sniff(sample, delimiters=",;\t")
+                    reader = csv.DictReader(file, dialect=dialect)
+                except csv.Error:
+                    file.seek(0)
+                    reader = csv.DictReader(file)
+                if not reader.fieldnames:
+                    return
+                # Encabezados con o sin acentos, y espacios adicionales.
+                def clean_header(text):
+                    text = unicodedata.normalize("NFKD", str(text or ""))
+                    return "".join(c for c in text if not unicodedata.combining(c)).strip().casefold()
+                required = {"nickname", "nivel", "resultado", "globos rotos", "puntuacion"}
+                if not required.issubset({clean_header(x) for x in reader.fieldnames}):
+                    self.error = "COLUMNAS CSV NO VALIDAS"
+                    return
+                for raw in reader:
+                    row = {clean_header(k): v for k, v in raw.items() if k is not None}
+                    nickname = " ".join(str(row.get("nickname") or "").split())
+                    level_text = str(row.get("nivel") or "").strip().upper()
+                    match = re.fullmatch(r"NIVEL\s*([1-6])", level_text)
+                    score = self._number(row.get("puntuacion"))
+                    balloons = self._number(row.get("globos rotos"))
+                    if not nickname or not match or score is None or balloons is None:
+                        continue
+                    self.rows.append({"name": nickname, "key": self._normalized(nickname),
+                                      "level": int(match.group(1)), "score": score,
+                                      "balloons": balloons,
+                                      "won": self._normalized(row.get("resultado")) == "nivel completado"})
+        except (OSError, UnicodeError, csv.Error) as exc:
+            self.error = "NO SE PUDO LEER EL CSV"
+            print(f"[LEADERBOARD] {exc}")
+
+    def _ranking(self):
+        groups = defaultdict(list)
+        for row in self.rows:
+            if self.mode_index and row["level"] != self.mode_index:
+                continue
+            groups[row["key"]].append(row)
+        ranked = []
+        for key, records in groups.items():
+            name = records[0]["name"]
+            average = sum(r["score"] for r in records) / len(records)
+            if self.mode_index:
+                best = max(r["score"] for r in records)
+                success = 100 * sum(r["won"] for r in records) / len(records)
+                balloons = sum(r["balloons"] for r in records) / len(records)
+                values = [name, self._fmt(best), self._fmt(average, 1),
+                          f"{success:.1f}", self._fmt(balloons, 1), str(len(records))]
+                rank_key = (-best, -average, -success, -balloons, len(records), key)
+            else:
+                records_by_level = [[r for r in records if r["level"] == level]
+                                    for level in range(1, 7)]
+                bests = [max((r["score"] for r in part), default=0) for part in records_by_level]
+                distinct = sum(any(r["won"] for r in part) for part in records_by_level)
+                total = sum(bests)
+                values = [name] + [self._fmt(bests[i]) if records_by_level[i] else "-"
+                                   for i in range(6)] + [self._fmt(total)]
+                rank_key = (-total, -distinct, *(-v for v in reversed(bests)), -average, key)
+            ranked.append((rank_key, values))
+        ranked.sort(key=lambda item: item[0])
+        return [[str(index)] + values for index, (_, values) in enumerate(ranked[:5], 1)]
+
+    @staticmethod
+    def _fmt(value, digits=0):
+        return f"{value:.{digits}f}"
+
+    def _text(self, text, rect, scale=None, color=None):
+        """Fuente bitmap nativa 1x, sin reducciones que deformen los pixeles."""
+        surface = self.game.render_bitmap_text_surface(
+            str(text), self.game.bitmap_font_white, spacing=self.game.bitmap_spacing)
+        # El selector tambien usa escala nativa; se evita deformar los glifos.
+        if color is not None:
+            mask = pygame.mask.from_surface(surface)
+            surface = mask.to_surface(setcolor=(*color, 255),
+                                      unsetcolor=(0, 0, 0, 0)).convert_alpha()
+        # Si un nickname excede su celda, se recorta, nunca se comprime.
+        old_clip = self.game.display.get_clip()
+        self.game.display.set_clip(rect.inflate(-2, -1))
+        self.game.display.blit(surface, surface.get_rect(center=rect.center))
+        self.game.display.set_clip(old_clip)
+
+    def _draw_table(self):
+        if self.mode_index == 0:
+            # POS, JUGADOR, N1-N6, NIV C, TOT GLOB
+            widths = [24, 118, 38, 38, 38, 38, 38, 38, 94]
+            headers = ["P", "PLAYER", "N1", "N2", "N3", "N4", "N5", "N6", "TOTAL"]
+        else:
+            # POS, JUGADOR, PT MAX, PT PROM, % E, GB PROM, INT
+            widths = [24, 128, 58, 65, 44, 75, 70]
+            headers = ["P", "PLAYER", "MAX", "PROM", "%E", "GLOB", "INT"]
+        x = self.TABLE_X
+        for width, label in zip(widths, headers):
+            rect = pygame.Rect(x, self.TABLE_Y, width, self.HEADER_HEIGHT)
+            pygame.draw.rect(self.game.display, self.HEADER_COLOR, rect)
+            pygame.draw.rect(self.game.display, (145, 180, 200), rect, 1)
+            self._text(label, rect)
+            x += width
+        ranking = self._ranking()
+        if not ranking:
+            self._text(self.error or "SIN REGISTROS", pygame.Rect(20, 170, 440, 30))
+            return
+        row_height = self.ROW_HEIGHT
+        for i, values in enumerate(ranking):
+            y = self.TABLE_Y + self.HEADER_HEIGHT + i * row_height
+            if y + row_height > self.game.display.get_height():
+                break
+            x = self.TABLE_X
+            for width, value in zip(widths, values):
+                rect = pygame.Rect(x, y, width, row_height)
+                pygame.draw.rect(self.game.display,
+                                 self.PANEL_COLOR if i % 2 == 0 else (42, 75, 99), rect)
+                pygame.draw.rect(self.game.display, (90, 125, 145), rect, 1)
+                self._text(value, rect)
+                x += width
+
+    def display_menu(self):
+        self.run_display = True
+        self.mode_index = 0
+        self._reload_scores()
+        while self.run_display and self.game.running:
+            self.game.check_events()
+            if not self.game.running:
+                break
+            if self.game.BACK_KEY:
+                self._return()
+                break
+            if self.game.RIGHT_KEY:
+                self.mode_index = (self.mode_index + 1) % len(self.MODES)
+            elif self.game.LEFT_KEY:
+                self.mode_index = (self.mode_index - 1) % len(self.MODES)
+            self.game.display.blit(self.game.menu_bg, (0, 0))
+            self._draw_secondary_title("RANKING")
+            selector = pygame.Rect(145, self.SELECTOR_Y - 12, 190, 24)
+            self._text(f"< {self.MODES[self.mode_index]} >", selector, self.SELECTOR_SCALE)
+            self._draw_table()
+            self.blit_screen()
+
+    def _return(self):
+        self.game.curr_menu = self.game.main_menu
+        self.run_display = False
