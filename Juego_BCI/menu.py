@@ -112,9 +112,9 @@ class MainMenu(Menu):
     CARD_WIDTH = 120
     CARD_HEIGHT = 130
     
-    CARD_BACKGROUND_COLOR = (50, 90, 120)
+    CARD_BACKGROUND_COLOR = (40, 70, 100)
     # CARD_BACKGROUND_COLOR = (0, 0, 0)
-    CARD_BACKGROUND_ALPHA = 100
+    CARD_BACKGROUND_ALPHA = 120
     
     CARD_BORDER_COLOR = (255, 255, 255)
     CARD_BORDER_ALPHA = 200
@@ -566,7 +566,7 @@ class ConfigMenu(Menu):
         preview_rect = self.PREVIEW_RECT
         self._load_external_preview_frames()
         preview_bg = pygame.Surface(preview_rect.size, pygame.SRCALPHA)
-        preview_bg.fill((50, 90, 120, 255))
+        preview_bg.fill((40, 70, 100, 120))
         self.game.display.blit(preview_bg, preview_rect.topleft)
         pygame.draw.rect(self.game.display, (255, 255, 255), preview_rect, 2)
         animation_key, frames, frame_duration_ms, preview_scale = self._get_current_preview_animation()
@@ -731,8 +731,11 @@ class LevelsMenu(Menu):
     LEVEL_LABEL_OFFSET_Y = 80
     BACK_TEXT_SCALE = 0.7
     BACK_Y = 255
+    CARD_BACKGROUND_COLOR = (40, 70, 100)
+    CARD_BACKGROUND_ALPHA = 120
+    CARD_BORDER_COLOR = (255, 255, 255)
+    CARD_BORDER_ALPHA = 200
     CARD_BORDER_WIDTH = 2
-    LEVEL_BASE_COLOR = (50, 90, 120)
 
     def __init__(self, game):
         super().__init__(game)
@@ -760,13 +763,21 @@ class LevelsMenu(Menu):
         y = self.LEVEL_ROWS_Y[row]
         card = pygame.Rect(cx - self.LEVEL_CARD_WIDTH // 2, y,
                            self.LEVEL_CARD_WIDTH, self.LEVEL_CARD_HEIGHT)
-        pygame.draw.rect(self.game.display, self.LEVEL_BASE_COLOR, card)
+        # Fondo azul con transparencia, detras de la previsualizacion.
+        background = pygame.Surface(card.size, pygame.SRCALPHA)
+        background.fill((*self.CARD_BACKGROUND_COLOR, self.CARD_BACKGROUND_ALPHA))
+        self.game.display.blit(background, card.topleft)
         inner = card.inflate(-2 * self.LEVEL_CARD_PADDING, -2 * self.LEVEL_CARD_PADDING)
         for layer in self.level_preview_layers[level_id]:
             self.game.display.blit(layer, inner.topleft)
-        pygame.draw.rect(self.game.display, (255, 255, 255), card, self.CARD_BORDER_WIDTH)
+        # Borde blanco con transparencia independiente sobre la imagen.
+        border = pygame.Surface(card.size, pygame.SRCALPHA)
+        pygame.draw.rect(border,
+                         (*self.CARD_BORDER_COLOR, self.CARD_BORDER_ALPHA),
+                         border.get_rect(), self.CARD_BORDER_WIDTH)
+        self.game.display.blit(border, card.topleft)
         label = self.game.render_bitmap_text_surface(
-            f"Nivel {level_id}", self.game.bitmap_font_white_chibi,
+            f"Dia {level_id}", self.game.bitmap_font_white_chibi,
             spacing=self.game.bitmap_spacing)
         label_rect = label.get_rect(center=(cx, y + self.LEVEL_LABEL_OFFSET_Y))
         self.game.display.blit(label, label_rect)
@@ -824,15 +835,21 @@ class LeaderboardMenu(Menu):
     SELECTOR_Y = 75
     SELECTOR_SCALE = 1.0
     TABLE_X = 8
-    TABLE_Y = 100
+    TABLE_Y = 90
     TABLE_WIDTH = 464
     HEADER_HEIGHT = 23
     ROW_HEIGHT = 27
     TABLE_TEXT_SCALE = 1.0
     BACK_TEXT_SCALE = 0.7
     BACK_Y = 270
-    PANEL_COLOR = (35, 65, 88, 0)
-    HEADER_COLOR = (50, 90, 120,0 )
+    CARD_BACKGROUND_COLOR = (40, 70, 100)
+    CARD_BACKGROUND_ALPHA = 120
+    CARD_BORDER_COLOR = (255, 255, 255)
+    CARD_BORDER_ALPHA = 200
+    HEADER_SEPARATOR_WIDTH = 2
+    HEADER_TEXT_SCALE = 0.9
+    HEADER_LINE_GAP = 1
+    FIRST_ROW_GAP = 7
     MODES = ["GENERAL"] + [f"NIVEL {i}" for i in range(1, 7)]
 
     def __init__(self, game):
@@ -937,7 +954,9 @@ class LeaderboardMenu(Menu):
         """Fuente bitmap nativa 1x, sin reducciones que deformen los pixeles."""
         surface = self.game.render_bitmap_text_surface(
             str(text), self.game.bitmap_font_white, spacing=self.game.bitmap_spacing)
-        # El selector tambien usa escala nativa; se evita deformar los glifos.
+        # Escalado sin suavizado para conservar el aspecto pixel art.
+        if scale is not None and scale != 1.0:
+            surface = self._scale_pixel_surface(surface, scale)
         if color is not None:
             mask = pygame.mask.from_surface(surface)
             surface = mask.to_surface(setcolor=(*color, 255),
@@ -950,38 +969,51 @@ class LeaderboardMenu(Menu):
 
     def _draw_table(self):
         if self.mode_index == 0:
-            # POS, JUGADOR, N1-N6, NIV C, TOT GLOB
-            widths = [24, 118, 38, 38, 38, 38, 38, 38, 94]
+            # POS, JUGADOR, N1-N6, TOTAL
+            widths = [24, 136, 42, 42, 42, 42, 42, 42, 52]
             headers = ["P", "PLAYER", "N1", "N2", "N3", "N4", "N5", "N6", "TOTAL"]
         else:
             # POS, JUGADOR, PT MAX, PT PROM, % E, GB PROM, INT
-            widths = [24, 128, 58, 65, 44, 75, 70]
+            widths = [24, 140, 60, 70, 60, 60, 50]
             headers = ["P", "PLAYER", "MAX", "PROM", "%E", "GLOB", "INT"]
+
+        ranking = self._ranking()
+        table_height = (self.HEADER_HEIGHT + self.HEADER_LINE_GAP
+                        + self.HEADER_SEPARATOR_WIDTH + self.FIRST_ROW_GAP
+                        + 5 * self.ROW_HEIGHT)
+        table_width = sum(widths)
+
+        # Un solo fondo semitransparente para toda la tabla.
+        background = pygame.Surface((table_width, table_height), pygame.SRCALPHA)
+        background.fill((*self.CARD_BACKGROUND_COLOR, self.CARD_BACKGROUND_ALPHA))
+        self.game.display.blit(background, (self.TABLE_X, self.TABLE_Y))
+
+        # Unica linea: separa encabezados de registros.
+        separator = pygame.Surface((table_width, max(1, self.HEADER_SEPARATOR_WIDTH)), pygame.SRCALPHA)
+        separator.fill((*self.CARD_BORDER_COLOR, self.CARD_BORDER_ALPHA))
+        self.game.display.blit(separator, (self.TABLE_X, self.TABLE_Y + self.HEADER_HEIGHT + self.HEADER_LINE_GAP))
+
         x = self.TABLE_X
         for width, label in zip(widths, headers):
             rect = pygame.Rect(x, self.TABLE_Y, width, self.HEADER_HEIGHT)
-            pygame.draw.rect(self.game.display, self.HEADER_COLOR, rect)
-            pygame.draw.rect(self.game.display, (145, 180, 200), rect, 1)
-            self._text(label, rect)
+            self._text(label, rect, scale=self.HEADER_TEXT_SCALE)
             x += width
-        ranking = self._ranking()
+
         if not ranking:
             self._text(self.error or "SIN REGISTROS", pygame.Rect(20, 170, 440, 30))
             return
-        row_height = self.ROW_HEIGHT
+
         for i, values in enumerate(ranking):
-            y = self.TABLE_Y + self.HEADER_HEIGHT + i * row_height
-            if y + row_height > self.game.display.get_height():
+            y = (self.TABLE_Y + self.HEADER_HEIGHT + self.HEADER_LINE_GAP
+                 + self.HEADER_SEPARATOR_WIDTH + self.FIRST_ROW_GAP
+                 + i * self.ROW_HEIGHT)
+            if y + self.ROW_HEIGHT > self.game.display.get_height():
                 break
             x = self.TABLE_X
             for width, value in zip(widths, values):
-                rect = pygame.Rect(x, y, width, row_height)
-                pygame.draw.rect(self.game.display,
-                                 self.PANEL_COLOR if i % 2 == 0 else (42, 75, 99), rect)
-                pygame.draw.rect(self.game.display, (90, 125, 145), rect, 1)
+                rect = pygame.Rect(x, y, width, self.ROW_HEIGHT)
                 self._text(value, rect)
                 x += width
-
     def display_menu(self):
         self.run_display = True
         self.mode_index = 0

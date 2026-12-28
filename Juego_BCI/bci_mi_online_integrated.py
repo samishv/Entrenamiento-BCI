@@ -64,6 +64,7 @@ INDICES = [6, 1, 2, 3, 4, 5, 7]   # 6 = NC omitido
 N_CH    = len(CANALES)
 
 K_CONSEC = 5                  # cuadros (de 100 ms) consecutivos con P>=umbral para decidir éxito
+MAX_DESFASE_S = 5.0           # desfase marcador-EEG a partir del cual se asume que los relojes no coinciden
 
 # Marcadores reconocidos (el resto se ignora)
 EV_INICIO = {'CLASSIFICATION_START', 'MI_START'}
@@ -74,6 +75,15 @@ EV_NIVEL  = {'LEVEL_START', 'LEVEL_END'}       # cancelan la ventana abierta sin
 COLORES = {'Fz': '#FF1B6B', 'FC3': '#E03884', 'FCz': '#C1559C', 'FC4': '#A273B5',
            'Cz': '#8390CE', 'C3': '#64ADE6', 'C4': '#45CAFF'}
 BG_COLOR, AXIS_COLOR, GRID_COLOR = '#0d1117', '#8b949e', '#30363d'
+
+
+def umbral_evento(valor):
+    """Umbral incluido en el marcador JSON del juego, o None."""
+    try:
+        u = json.loads(str(valor)).get('umbral')
+        return None if u is None else float(u)
+    except (ValueError, AttributeError, TypeError):
+        return None
 
 
 # ─── Procesamiento (núcleo, sin GUI) ──────────────────────────────────────────
@@ -297,6 +307,7 @@ class VentanaEEG(QtWidgets.QMainWindow):
         self.n_vis = 0
         self.t_ult = -np.inf                                                # timestamp última muestra
         self.pend = []
+        self.aviso_reloj = False
         print(f"[MODELO] {self.paquete['sujeto']} | mano imaginada: "
               f"{self.paquete['participante']['mano_imaginada']} | umbral={umbral} | K_CONSEC={k} | retardo={retardo} s")
 
@@ -439,14 +450,27 @@ class VentanaEEG(QtWidgets.QMainWindow):
     def _procesar_marcadores(self):
         if self.mk_inlet:
             m, t = self.mk_inlet.pull_chunk(timeout=0.0)
-            self.pend += [(ti, nombre_evento(mi[0])) for mi, ti in zip(m, t)]
+            for mi, ti in zip(m, t):
+                # Si el reloj del EEG no coincide con el del juego, el marcador nunca se
+                # alcanzaría: se alinea con la última muestra recibida.
+                if np.isfinite(self.t_ult) and abs(ti - self.t_ult) > MAX_DESFASE_S:
+                    if not self.aviso_reloj:
+                        print(f'[LSL] Aviso: relojes desfasados {ti - self.t_ult:.1f} s entre marcadores y EEG; '
+                              'se alinea por llegada', flush=True)
+                        self.aviso_reloj = True
+                    ti = self.t_ult
+                self.pend.append((ti, nombre_evento(mi[0]), umbral_evento(mi[0])))
         # Solo se procesan marcadores cuyo EEG ya llegó (alineación por timestamp LSL)
         listos = [p for p in self.pend if p[0] <= self.t_ult]
         self.pend = [p for p in self.pend if p[0] > self.t_ult]
-        for t, nombre in listos:
+        for t, nombre, umbral in listos:
             # Diagnóstico visible para confirmar qué marcador procesa este proceso.
             if self.verbose >= 2:
                 print(f'[MI MARKER] recibido={nombre!r}', flush=True)
+
+            if umbral is not None and umbral != self.decisor.umbral:
+                self.decisor.umbral = umbral      # umbral del nivel actual
+                print(f'[MI] Umbral actualizado: {umbral}', flush=True)
 
             if nombre in EV_INICIO:      # activa cálculo e impresión cada 0.1 s
                 self.decisor.iniciar(t)
@@ -455,7 +479,7 @@ class VentanaEEG(QtWidgets.QMainWindow):
                 self.decisor.habilitar_conteo(t)
                 if self.decisor.conteo_habilitado:
                     if self.verbose >= 1:
-                        print('[MI] CHALLENGE_START procesado | CONTANDO 0/5', flush=True)
+                        print(f'[MI] CHALLENGE_START procesado | CONTANDO 0/{self.decisor.k}', flush=True)
                 else:
                     print('[MI] CHALLENGE_START ignorado: clasificación no activa', flush=True)
             elif nombre in EV_FIN:       # cierra sin publicar clase 0

@@ -59,7 +59,7 @@ os.environ.pop("SDL_VIDEO_CENTERED", None)
 # =============================================================================
 
 # ===== JUGABILIDAD =====
-AUTO_SPEED = 10                                                  # Velocidad del autorun (px por frame) ERA 2
+AUTO_SPEED = 1                                                  # Velocidad del autorun (px por frame) ERA 2
 FAIL_RETURN_SPEED = 1                                           # Velocidad del autorun mientras el jugador se recupera de un fallo ERA 1.2
 TOTAL_CHALLENGES = 5                                            # Cantidad de desafíos (globos) por nivel
 FIRST_STOP_TILE = 38                                            # Tile donde se detiene el jugador en el primer desafío
@@ -149,7 +149,7 @@ STAGE_BASELINE_END = "HIDDEN"       # "HIDDEN": el baseline termina cuando el cu
                                     # "FADING_OUT": termina cuando el cuadro empieza a desvanecerse
 
 # ===== MARCADORES LSL PARA SINCRONIZACION EEG =====
-LSL_MARKERS_ENABLED = False
+LSL_MARKERS_ENABLED = True
 LSL_MARKERS_PRINT = False             # True: muestra banderas en consola; False: las envia sin imprimir
 LSL_MARKER_STREAM_NAME = "Rappingu_Markers"
 LSL_MARKER_STREAM_TYPE = "Markers"
@@ -161,13 +161,14 @@ LSL_MARKER_SOURCE_ID = "rappingu-game-markers-v1"
 # El EEG (stream BCI_EEG_STREAM) llega directamente del Unicorn, no pasa por el juego.
 USAR_BCI = False                     # True: el globo revienta con la clasificación exitosa; False: con la tecla ESPACIO (modo original)
 BCI_SCRIPT = "bci_mi_online_integrated.py"                                   # ruta absoluta, o relativa a la carpeta del juego
-BCI_MODELO = os.path.join("modelos", r"C:\Users\lipsp\Documents\GitHub\Entrenamiento-BCI\Protocolo ERD_ERS\modelos_mi_finales\modelo_mi_SV3_logreg_combinado_reducido.joblib")   # paquete .joblib del participante
+# BCI_MODELO = os.path.join("modelos", r"C:\Users\lipsp\Documents\GitHub\Entrenamiento-BCI\Protocolo ERD_ERS\modelos_mi_finales\modelo_mi_SV3_logreg_combinado_reducido.joblib")   # paquete .joblib del participante
+BCI_MODELO = os.path.join("modelos", r"D:\luiso\Documentos\Luis\UPIITA\TT\Entrenamiento-BCI\Protocolo ERD_ERS\modelos_mi_finales\modelo_mi_SV3_logreg_combinado_reducido.joblib")
 BCI_EEG_STREAM = "streamTEST"       # nombre del stream LSL del Unicorn
 BCI_RETARDO_INICIO_S = 0.0          # s tras CLASSIFICATION_START antes de evaluar (ese marcador cae ~4.8 s antes del beep de la tarea)
 CHALLENGE_START_MARKER_DELAY_S = 1.0  # Segundos tras el beep para enviar CHALLENGE_START
 BCI_UMBRAL = LEVEL_SETTINGS[1]["bci_umbral"]  # Valor inicial; cada nivel usa LEVEL_SETTINGS
 BCI_K_CONSEC = 8                    # 5 cuadros consecutivos de 100 ms para validar MI
-BCI_PRINT = False                    # Muestra en consola los resultados recibidos del decodificador
+BCI_PRINT = True                    # Muestra en consola los resultados recibidos del decodificador
 BCI_VERBOSE = 2
 
 # ===== BEEP DE INICIO DE TAREA =====
@@ -182,7 +183,8 @@ BEEP_AUDIO_DEVICE = None            # None = salida de audio predeterminada del 
 
 # ===== GUARDADO DE RESULTADOS =====
 SCORES_FOLDER_NAME = "scores"
-SCORES_FILE_NAME = "historial_partidas_entrenamientos.csv"
+SCORES_FILE_NAME = "historial_partidas_test.csv"
+# SCORES_FILE_NAME = "historial_partidas_entrenamientos.csv"
 
 SCORES_HEADERS = [
     "Fecha",
@@ -305,7 +307,6 @@ class Game:
 
         # ===== BCI (proceso independiente) =====
         self.bci = None
-        # El decodificador se inicia al comenzar la partida.
 
         # ===== BITMAP FONT =====
         self._font_metrics_cache = {}
@@ -327,6 +328,10 @@ class Game:
 
         # ===== ESTADO INICIAL DEL NIVEL 1 (mundo, jugador, retos, HUD) =====
         self.reset_level(1)
+
+        # El decodificador (ventana de adquisición) se abre junto con el juego.
+        # Va aquí porque necesita el stream de marcadores y el umbral del nivel 1.
+        self._init_bci()
 
     # =========================================================================
     # VENTANA Y ESCALADO
@@ -363,7 +368,7 @@ class Game:
     BITMAP_SCALE_BIG = 5
     BITMAP_SCALE_MID = 2.3
     BITMAP_SCALE_CHIBI = 0.8
-    BITMAP_SCALE_CHIBI_2 = 0.5
+    BITMAP_SCALE_CHIBI_2 = 0.7
     
     # # =============================================================
     # # MÉTRICAS VERTICALES DE LA FUENTE BITMAP
@@ -910,10 +915,13 @@ class Game:
             self.marker_outlet = None
             self._marker_print(f"[LSL] No se pudo crear el stream: {error}")
 
-    def send_marker(self, event, **_ignored):
+    def send_marker(self, event, umbral=None, **_ignored):
         elapsed_s = round(self._stage_level_time(), 3) if hasattr(self, "_stage_level_t0") else 0.0
+        datos = {"event": event, "time_s": elapsed_s}
+        if umbral is not None:
+            datos["umbral"] = umbral
         text = json.dumps(
-            {"event": event, "time_s": elapsed_s},
+            datos,
             ensure_ascii=False,
             separators=(",", ":"),
         )
@@ -944,9 +952,14 @@ class Game:
 
     def _init_bci(self):
         """Lanza el decodificador. Debe llamarse DESPUÉS de crear el stream de marcadores, porque el
-        decodificador lo busca al arrancar. Si no puede iniciarse, el juego sigue con la tecla ESPACIO."""
+        decodificador lo busca al arrancar. Si no puede iniciarse, el juego sigue con la tecla ESPACIO.
+        Si ya está abierto se reutiliza; el umbral de cada nivel viaja en los marcadores."""
         if not USAR_BCI:
             return
+        if self.bci is not None:
+            if self.bci.activo:
+                return
+            self.detener_bci()              # la ventana se cerró: se vuelve a lanzar
         if self.marker_outlet is None:
             print("[BCI] Sin stream de marcadores (pylsl / LSL_MARKERS_ENABLED): se usa la tecla ESPACIO")
             return
@@ -1358,15 +1371,16 @@ class Game:
 
     def _run_selected_level(self):
         self.start_ble_if_needed()
-        self.detener_bci()
         self.reset_level(self.selected_level)
         self._init_bci()
-        self.send_marker("LEVEL_START")
+        if self.bci is not None:
+            list(self.bci.resultados())     # descarta resultados acumulados mientras se estaba en el menú
+        self._vib_consec = 0
+        self.send_marker("LEVEL_START", umbral=self.bci_umbral)
         try:
             self._game_loop()
         finally:
             self._send_level_end_once("PARTIDA_FINALIZADA")
-            self.detener_bci()
             self.playing = False
             self.curr_menu = self.main_menu
 
@@ -2192,6 +2206,7 @@ class Game:
                 self.msg_interval_index += 1
                 self.send_marker(
                     "CLASSIFICATION_START",
+                    umbral=self.bci_umbral,
                     challenge=finished_interval + 1,
                 )
 

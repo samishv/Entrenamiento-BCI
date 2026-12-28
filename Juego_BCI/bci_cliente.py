@@ -54,7 +54,7 @@ class BCIProceso:
             if not os.path.isfile(ruta):
                 self.log(f'[BCI] No se encontró el {que}: {ruta}')
                 return False
-        cmd = [sys.executable, self.script, self.stream_eeg,
+        cmd = [sys.executable, '-u', self.script, self.stream_eeg,
                '--marcadores', self.stream_marcadores, '--modelo', self.modelo,
                '--retardo', str(self.retardo_s)]
         if self.umbral is not None:
@@ -65,11 +65,16 @@ class BCIProceso:
 
         try:
             # cwd = carpeta del script, para que encuentre eeg_uhb
-            self.proc = subprocess.Popen(cmd, cwd=os.path.dirname(self.script))
+            # La salida se reenvía a la consola del juego (incluidos los errores)
+            self.proc = subprocess.Popen(cmd, cwd=os.path.dirname(self.script),
+                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                         text=True, encoding='utf-8', errors='replace',
+                                         env={**os.environ, 'PYTHONIOENCODING': 'utf-8'})
         except OSError as error:
             self.log(f'[BCI] No se pudo lanzar el decodificador: {error}')
             return False
         atexit.register(self.detener)
+        threading.Thread(target=self._reenviar_salida, args=(self.proc,), daemon=True).start()
         self._hilo = threading.Thread(target=self._escuchar, daemon=True)
         self._hilo.start()
         self.log(f'[BCI] Decodificador lanzado (pid {self.proc.pid})')
@@ -88,6 +93,10 @@ class BCIProceso:
     @property
     def activo(self):
         return self.proc is not None and self.proc.poll() is None
+
+    def _reenviar_salida(self, proc):
+        for linea in proc.stdout:
+            self.log(linea.rstrip())
 
     # ── resultados ──
     def _escuchar(self):
