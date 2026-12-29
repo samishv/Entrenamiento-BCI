@@ -60,9 +60,9 @@ os.environ.pop("SDL_VIDEO_CENTERED", None)
 # =============================================================================
 
 # ===== JUGABILIDAD =====
-AUTO_SPEED = 1                                                  # Velocidad del autorun (px por frame) ERA 2
+AUTO_SPEED = 10                                                 # Velocidad del autorun (px por frame) ERA 2
 FAIL_RETURN_SPEED = 1                                           # Velocidad del autorun mientras el jugador se recupera de un fallo ERA 1.2
-TOTAL_CHALLENGES = 5                                            # Cantidad de desafíos (globos) por nivel
+TOTAL_CHALLENGES = 1                                            # Cantidad de desafíos (globos) por nivel
 FIRST_STOP_TILE = 38                                            # Tile donde se detiene el jugador en el primer desafío
 CHALLENGE_SPACING_TILES = 60                                    # Distancia (en tiles) entre un desafío y el siguiente
 MAX_PRESSES = 1                                                 # Pulsaciones necesarias para reventar un globo
@@ -117,6 +117,8 @@ FADE_HEARTS_IN_DURATION = 0.5
 FADE_HEARTS_OUT_DURATION = 0.25
 FADE_END_TITLE_DURATION = 1.0
 FADE_MSG_DURATION = 0.5
+# Niveles que utilizan letras blancas en TODA la pantalla final (WIN / GAME OVER).
+END_SCREEN_WHITE_TEXT_LEVELS = (3, 5, 6)
 
 # ===== ANIMACIÓN DE LA MANO (cierre y apertura de puño) =====
 # Secuencia: [espera inicial] -> cierra -> [mano cerrada] -> abre -> [intervalo] -> repite
@@ -187,12 +189,13 @@ BEEP_AUDIO_DEVICE = None            # None = salida de audio predeterminada del 
 # Duraciones independientes de las transiciones del diario (segundos).
 JOURNAL_FADE_TO_BLACK_S = 0.7    # Pantalla de victoria -> negro
 JOURNAL_FADE_TO_IMAGE_S = 0.7    # Negro -> imagen narrativa
-JOURNAL_FADE_EXIT_S = 0.2        # Imagen narrativa -> negro -> menu
+JOURNAL_FADE_EXIT_S = 0.7        # Imagen narrativa -> negro
+JOURNAL_FADE_TO_MENU_S = 0.7     # Negro -> menu principal
 JOURNAL_WINS_REQUIRED = 5
 JOURNAL_FOLDER = os.path.join("data", "images", "journal")
 JOURNAL_NOTICE_TITLE = "IMAGEN DESBLOQUEADA"
-JOURNAL_NOTICE_COLOR = (35, 55, 75)
-JOURNAL_NOTICE_ALPHA = 120            # Fondo negro semitransparente (0-255)
+JOURNAL_NOTICE_COLOR = (0, 0, 0)
+JOURNAL_NOTICE_ALPHA = 100            # Fondo negro semitransparente (0-255)
 JOURNAL_NOTICE_BORDER_COLOR = (255, 255, 255)
 JOURNAL_NOTICE_BORDER_ALPHA_MIN = 20  # Borde tenue
 JOURNAL_NOTICE_BORDER_ALPHA_MAX = 250 # Borde brillante
@@ -340,6 +343,8 @@ class Game:
         self.bitmap_spacing_chibi = self.bitmap_spacing * self.BITMAP_SCALE_CHIBI
         self.bitmap_font_big = self._scale_font(self.bitmap_font, self.BITMAP_SCALE_BIG)
         self.bitmap_font_mid = self._scale_font(self.bitmap_font, self.BITMAP_SCALE_MID)
+        self._end_font_big_white = self._scale_font(self.bitmap_font_white, self.BITMAP_SCALE_BIG)
+        self._end_font_mid_white = self._scale_font(self.bitmap_font_white, self.BITMAP_SCALE_MID)
         self.bitmap_font_chibi = self._scale_font(self.bitmap_font, self.BITMAP_SCALE_CHIBI)
         self.bitmap_font_white_chibi = self._scale_font(self.bitmap_font_white, self.BITMAP_SCALE_CHIBI_2)
 
@@ -1300,7 +1305,7 @@ class Game:
         self.journal_available = False
         self.journal_open = False
         self.journal_image = None
-        self.journal_phase = "NONE"  # NONE, ENTER_DARK, ENTER_REVEAL, VIEW, EXIT_DARK
+        self.journal_phase = "NONE"  # NONE, ENTER_DARK, ENTER_REVEAL, VIEW, EXIT_DARK, EXIT_REVEAL
         self.journal_phase_start_ms = 0
         self.journal_previous_frame = None
         self._level_end_marker_sent = False
@@ -1541,6 +1546,20 @@ class Game:
         self.journal_phase = phase
         self.journal_phase_start_ms = pygame.time.get_ticks()
 
+    def _draw_main_menu_for_journal(self):
+        """Dibuja el mismo menú principal durante el fade, sin activar su navegación."""
+        menu = self.main_menu
+        self.display.blit(self.menu_bg, (0, 0))
+        menu._draw_title()
+        menu._draw_title_decoration()
+        rects = [
+            menu._draw_card(menu.LEVELS_CARD_X, menu.map_image, "NIVELES"),
+            menu._draw_card(menu.CONFIG_CARD_X, menu.gear_image, "CONFIG."),
+            menu._draw_card(menu.LEADERBOARD_CARD_X, menu.leaderboard_image, "RANK"),
+        ]
+        menu.draw_cursor(rects[menu.index])
+        menu._draw_controls()
+
     def _render_journal_transition(self):
         """Transiciones sin bloquear el bucle ni actualizar el nivel terminado."""
         phase = self.journal_phase
@@ -1551,6 +1570,7 @@ class Game:
             "ENTER_DARK": JOURNAL_FADE_TO_BLACK_S,
             "ENTER_REVEAL": JOURNAL_FADE_TO_IMAGE_S,
             "EXIT_DARK": JOURNAL_FADE_EXIT_S,
+            "EXIT_REVEAL": JOURNAL_FADE_TO_MENU_S,
         }
         duration = max(0.001, durations[phase])
         elapsed = (pygame.time.get_ticks() - self.journal_phase_start_ms) / 1000.0
@@ -1563,9 +1583,12 @@ class Game:
         elif phase == "ENTER_REVEAL":
             self.display.blit(self.journal_image, (0, 0))
             opacity = round(255 * (1.0 - eased))
-        else:  # EXIT_DARK
+        elif phase == "EXIT_DARK":
             self.display.blit(self.journal_image, (0, 0))
             opacity = round(255 * eased)
+        else:  # EXIT_REVEAL
+            self._draw_main_menu_for_journal()
+            opacity = round(255 * (1.0 - eased))
         if opacity:
             veil = pygame.Surface(self.base_size, pygame.SRCALPHA)
             veil.fill((0, 0, 0, opacity))
@@ -1575,6 +1598,8 @@ class Game:
                 self._start_journal_phase("ENTER_REVEAL")
             elif phase == "ENTER_REVEAL":
                 self._start_journal_phase("VIEW")
+            elif phase == "EXIT_DARK":
+                self._start_journal_phase("EXIT_REVEAL")
             else:
                 self.playing = False
 
@@ -1660,7 +1685,7 @@ class Game:
                     if self.journal_open:
                         # ESC es la unica tecla que cierra la imagen.
                         # Durante la entrada se permite cancelar suavemente.
-                        if self.journal_phase not in ("EXIT_DARK",):
+                        if self.journal_phase not in ("EXIT_DARK", "EXIT_REVEAL"):
                             self._start_journal_phase("EXIT_DARK")
                     else:
                         self._send_level_end_once("ESC_TO_MENU")
@@ -2590,12 +2615,17 @@ class Game:
         end_alpha = int(self.end_title_alpha)
         completed = sum(1 for ch in self.challenges if ch["scored"])
 
-        # --- Textos normales (1x)
+        # La fuente blanca se aplica solo a los niveles indicados arriba.
+        # Se mantienen tamaños, posiciones y animación de transparencia.
         render = self.render_bitmap_text_surface
-        s_gr = render("GLOBOS ROTOS", self.bitmap_font, spacing=self.bitmap_spacing)
-        s_completed = render(str(completed), self.bitmap_font, spacing=self.bitmap_spacing)
-        s_pts = render("PUNTUACION", self.bitmap_font, spacing=self.bitmap_spacing)
-        s_score = render(str(self.score), self.bitmap_font, spacing=self.bitmap_spacing)
+        white_text = self.selected_level in END_SCREEN_WHITE_TEXT_LEVELS
+        font_normal = self.bitmap_font_white if white_text else self.bitmap_font
+        font_big = self._end_font_big_white if white_text else self.bitmap_font_big
+        font_mid = self._end_font_mid_white if white_text else self.bitmap_font_mid
+        s_gr = render("GLOBOS ROTOS", font_normal, spacing=self.bitmap_spacing)
+        s_completed = render(str(completed), font_normal, spacing=self.bitmap_spacing)
+        s_pts = render("PUNTUACION", font_normal, spacing=self.bitmap_spacing)
+        s_score = render(str(self.score), font_normal, spacing=self.bitmap_spacing)
 
         for s in (s_gr, s_completed, s_pts, s_score):
             s.set_alpha(end_alpha)
@@ -2617,11 +2647,11 @@ class Game:
 
         # --- Títulos grandes
         if self.state == self.WIN:
-            t1 = render("NIVEL", self.bitmap_font_big, spacing=self.bitmap_spacing_big)
-            t2 = render("COMPLETADO", self.bitmap_font_mid, spacing=self.bitmap_spacing_mid)
+            t1 = render("NIVEL", font_big, spacing=self.bitmap_spacing_big)
+            t2 = render("COMPLETADO", font_mid, spacing=self.bitmap_spacing_mid)
         else:
-            t1 = render("GAME", self.bitmap_font_big, spacing=self.bitmap_spacing_big)
-            t2 = render("OVER", self.bitmap_font_big, spacing=self.bitmap_spacing_big)
+            t1 = render("GAME", font_big, spacing=self.bitmap_spacing_big)
+            t2 = render("OVER", font_big, spacing=self.bitmap_spacing_big)
 
         t1.set_alpha(end_alpha)
         t2.set_alpha(end_alpha)
