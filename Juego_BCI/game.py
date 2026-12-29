@@ -1,6 +1,7 @@
 import os
 import sys
 import csv
+import unicodedata
 import future
 import pygame
 import asyncio
@@ -182,6 +183,25 @@ BEEP_AUDIO_DEVICE = None            # None = salida de audio predeterminada del 
                                     # Para forzar otra salida: nombre exacto del dispositivo (str)
 
 # ===== GUARDADO DE RESULTADOS =====
+# ===== DIARIO NARRATIVO =====
+# Duraciones independientes de las transiciones del diario (segundos).
+JOURNAL_FADE_TO_BLACK_S = 0.7    # Pantalla de victoria -> negro
+JOURNAL_FADE_TO_IMAGE_S = 0.7    # Negro -> imagen narrativa
+JOURNAL_FADE_EXIT_S = 0.2        # Imagen narrativa -> negro -> menu
+JOURNAL_WINS_REQUIRED = 5
+JOURNAL_FOLDER = os.path.join("data", "images", "journal")
+JOURNAL_NOTICE_TITLE = "IMAGEN DESBLOQUEADA"
+JOURNAL_NOTICE_COLOR = (35, 55, 75)
+JOURNAL_NOTICE_ALPHA = 120            # Fondo negro semitransparente (0-255)
+JOURNAL_NOTICE_BORDER_COLOR = (255, 255, 255)
+JOURNAL_NOTICE_BORDER_ALPHA_MIN = 20  # Borde tenue
+JOURNAL_NOTICE_BORDER_ALPHA_MAX = 250 # Borde brillante
+JOURNAL_NOTICE_BLINK_PERIOD_S = 1   # Segundos por ciclo completo
+JOURNAL_NOTICE_BORDER_WIDTH = 2
+JOURNAL_NOTICE_BORDER_RADIUS = 0      # Esquinas rectas, estilo pixel art
+JOURNAL_NOTICE_RECT = (190, 235, 240, 30)  # x, y, ancho, alto; suelo y esquina derecha
+JOURNAL_NOTICE_TEXT_SCALE = 1.0
+
 SCORES_FOLDER_NAME = "scores"
 SCORES_FILE_NAME = "historial_partidas_test.csv"
 # SCORES_FILE_NAME = "historial_partidas_entrenamientos.csv"
@@ -1277,6 +1297,12 @@ class Game:
         self.apply_level_theme(level_id)
         
         self.result_saved = False
+        self.journal_available = False
+        self.journal_open = False
+        self.journal_image = None
+        self.journal_phase = "NONE"  # NONE, ENTER_DARK, ENTER_REVEAL, VIEW, EXIT_DARK
+        self.journal_phase_start_ms = 0
+        self.journal_previous_frame = None
         self._level_end_marker_sent = False
         self.balloons_broken = 0
 
@@ -1393,6 +1419,89 @@ class Game:
         scores_file_path = os.path.join(scores_directory,SCORES_FILE_NAME)
         return scores_directory, scores_file_path
     
+    @staticmethod
+    def _journal_normalize(value):
+        """Compara nombres y resultados sin diferencias de mayúsculas o espacios."""
+        return " ".join(unicodedata.normalize("NFKC", str(value or "")).split()).casefold()
+
+    def _journal_win_count(self):
+        """Cuenta las victorias históricas del nickname en el nivel actual."""
+        _, path = self._get_scores_file_path()
+        if not os.path.isfile(path):
+            return 0
+        nickname = self._journal_normalize(self.gamer_tag.strip() or "SIN_NOMBRE")
+        level = self._journal_normalize(f"NIVEL {self.selected_level}")
+        count = 0
+        try:
+            with open(path, "r", newline="", encoding="utf-8-sig") as file:
+                sample = file.read(4096)
+                file.seek(0)
+                try:
+                    dialect = csv.Sniffer().sniff(sample, delimiters=",;\t")
+                    reader = csv.DictReader(file, dialect=dialect)
+                except csv.Error:
+                    file.seek(0)
+                    reader = csv.DictReader(file)
+                def header(value):
+                    value = unicodedata.normalize("NFKD", str(value or ""))
+                    return "".join(ch for ch in value if not unicodedata.combining(ch)).strip().casefold()
+                fields = {header(x) for x in (reader.fieldnames or [])}
+                if not {"nickname", "nivel", "resultado"}.issubset(fields):
+                    print("[JOURNAL] Faltan columnas Nickname, Nivel o Resultado en el CSV")
+                    return 0
+                for raw in reader:
+                    row = {header(k): v for k, v in raw.items() if k is not None}
+                    if (self._journal_normalize(row.get("nickname")) == nickname
+                            and self._journal_normalize(row.get("nivel")) == level
+                            and self._journal_normalize(row.get("resultado")) == "nivel completado"):
+                        count += 1
+        except (OSError, UnicodeError, csv.Error) as error:
+            print(f"[JOURNAL] No se pudo leer el historial: {error}")
+        return count
+
+    def _prepare_journal(self):
+        """Se ejecuta tras guardar una victoria, incluida la quinta."""
+        self.journal_available = False
+        self.journal_image = None
+        if self._journal_win_count() < JOURNAL_WINS_REQUIRED:
+            return
+        path = os.path.join(JOURNAL_FOLDER, f"{self.selected_level:02d}.png")
+        try:
+            image = pygame.image.load(path).convert_alpha()
+            self.journal_image = pygame.transform.scale(image, self.base_size)
+            self.journal_available = True
+        except (OSError, pygame.error) as error:
+            print(f"[JOURNAL] No se pudo cargar {path}: {error}")
+
+    def _draw_journal_notice(self):
+        if not (self.state == self.WIN and self.journal_available):
+            return
+        rect = pygame.Rect(JOURNAL_NOTICE_RECT)
+        panel = pygame.Surface(rect.size, pygame.SRCALPHA)
+        pygame.draw.rect(panel, (*JOURNAL_NOTICE_COLOR, JOURNAL_NOTICE_ALPHA),
+                         panel.get_rect(), border_radius=JOURNAL_NOTICE_BORDER_RADIUS)
+        # Pulso suave continuo: la opacidad del borde oscila sin desaparecer.
+        period_ms = max(100, int(JOURNAL_NOTICE_BLINK_PERIOD_S * 1000))
+        phase = (pygame.time.get_ticks() % period_ms) / period_ms
+        pulse = (1.0 - math.cos(2.0 * math.pi * phase)) / 2.0
+        border_alpha = round(JOURNAL_NOTICE_BORDER_ALPHA_MIN + pulse *
+                             (JOURNAL_NOTICE_BORDER_ALPHA_MAX - JOURNAL_NOTICE_BORDER_ALPHA_MIN))
+        pygame.draw.rect(panel, (*JOURNAL_NOTICE_BORDER_COLOR, border_alpha),
+                         panel.get_rect(), JOURNAL_NOTICE_BORDER_WIDTH,
+                         border_radius=JOURNAL_NOTICE_BORDER_RADIUS)
+        self.display.blit(panel, rect.topleft)
+        surface = self.render_bitmap_text_surface(JOURNAL_NOTICE_TITLE,
+                                                  self.bitmap_font_white,
+                                                  spacing=self.bitmap_spacing)
+        # Ajusta el texto al ancho disponible sin salir del recuadro.
+        scale = min(JOURNAL_NOTICE_TEXT_SCALE,
+                    (rect.width - 12) / max(1, surface.get_width()),
+                    (rect.height - 6) / max(1, surface.get_height()))
+        size = (max(1, round(surface.get_width() * scale)),
+                max(1, round(surface.get_height() * scale)))
+        surface = pygame.transform.scale(surface, size)
+        self.display.blit(surface, surface.get_rect(center=(rect.centerx, rect.centery + 2)))
+
     def _save_finished_game_result(self):
         if self.result_saved: return
         if self.state == self.WIN: result = "NIVEL COMPLETADO"
@@ -1419,12 +1528,55 @@ class Game:
                 os.fsync(csv_file.fileno())
     
             self.result_saved = True
+            if self.state == self.WIN:
+                self._prepare_journal()
             print(f"[CSV] Resultado guardado correctamente en: {scores_file_path}")
         except (OSError, csv.Error) as error:
             print(f"[CSV] No se pudo guardar el resultado de la partida: {error}")
         except Exception as error:
             print(f"[CSV] Error inesperado al guardar el resultado: {error}")
 
+
+    def _start_journal_phase(self, phase):
+        self.journal_phase = phase
+        self.journal_phase_start_ms = pygame.time.get_ticks()
+
+    def _render_journal_transition(self):
+        """Transiciones sin bloquear el bucle ni actualizar el nivel terminado."""
+        phase = self.journal_phase
+        if phase == "VIEW":
+            self.display.blit(self.journal_image, (0, 0))
+            return
+        durations = {
+            "ENTER_DARK": JOURNAL_FADE_TO_BLACK_S,
+            "ENTER_REVEAL": JOURNAL_FADE_TO_IMAGE_S,
+            "EXIT_DARK": JOURNAL_FADE_EXIT_S,
+        }
+        duration = max(0.001, durations[phase])
+        elapsed = (pygame.time.get_ticks() - self.journal_phase_start_ms) / 1000.0
+        progress = min(1.0, max(0.0, elapsed / duration))
+        # Curva suave al inicio y al final, sin salto de luminosidad.
+        eased = progress * progress * (3.0 - 2.0 * progress)
+        if phase == "ENTER_DARK":
+            self.display.blit(self.journal_previous_frame, (0, 0))
+            opacity = round(255 * eased)
+        elif phase == "ENTER_REVEAL":
+            self.display.blit(self.journal_image, (0, 0))
+            opacity = round(255 * (1.0 - eased))
+        else:  # EXIT_DARK
+            self.display.blit(self.journal_image, (0, 0))
+            opacity = round(255 * eased)
+        if opacity:
+            veil = pygame.Surface(self.base_size, pygame.SRCALPHA)
+            veil.fill((0, 0, 0, opacity))
+            self.display.blit(veil, (0, 0))
+        if progress >= 1.0:
+            if phase == "ENTER_DARK":
+                self._start_journal_phase("ENTER_REVEAL")
+            elif phase == "ENTER_REVEAL":
+                self._start_journal_phase("VIEW")
+            else:
+                self.playing = False
 
     def _game_loop(self):
         while self.playing and self.running:
@@ -1437,6 +1589,12 @@ class Game:
 
             if not self._handle_events():
                 return
+            if not self.playing:
+                return
+            if self.journal_open:
+                self._render_journal_transition()
+                self._present_frame()
+                continue
             self._procesar_resultados_bci()
 
             self._update_camera()
@@ -1475,7 +1633,7 @@ class Game:
             self._draw_progress_messages(show_end)
             if show_end:
                 self._draw_end_screen()
-
+                self._draw_journal_notice()
             self._present_frame()
 
     # ----- Eventos -----
@@ -1489,12 +1647,25 @@ class Game:
                 return False
 
             if event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_RETURN:
+                    # ENTER solo abre la imagen desde la pantalla de victoria.
+                    if not self.journal_open and self.state == self.WIN and self.journal_available:
+                        self.journal_previous_frame = self.display.copy()
+                        self.journal_open = True
+                        self._start_journal_phase("ENTER_DARK")
+                    continue
                 if event.key == pygame.K_F11:
                     self._toggle_fullscreen()
                 if event.key == pygame.K_ESCAPE:
-                    self._send_level_end_once("ESC_TO_MENU")
-                    self.playing = False
-                if event.key == pygame.K_SPACE and self.bci is None:
+                    if self.journal_open:
+                        # ESC es la unica tecla que cierra la imagen.
+                        # Durante la entrada se permite cancelar suavemente.
+                        if self.journal_phase not in ("EXIT_DARK",):
+                            self._start_journal_phase("EXIT_DARK")
+                    else:
+                        self._send_level_end_once("ESC_TO_MENU")
+                        self.playing = False
+                if event.key == pygame.K_SPACE and self.bci is None and not self.journal_open:
                     self._on_space_pressed()
         return True
 
