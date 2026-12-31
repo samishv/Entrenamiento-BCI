@@ -144,7 +144,7 @@ class MainMenu(Menu):
     EXIT_PANEL_ALPHA = 175         # 0 transparente, 255 opaco
     EXIT_PANEL_RADIUS = 5
     EXIT_TEXT = "MANTEN ESC PARA SALIR"
-    EXIT_TEXT_SCALE = 1.0
+    EXIT_TEXT_SCALE = 0.7
     EXIT_TEXT_OFFSET_Y = -10        # Respecto al centro del panel
     EXIT_TEXT_COLOR = (255, 255, 255)
     EXIT_BAR_WIDTH = 210
