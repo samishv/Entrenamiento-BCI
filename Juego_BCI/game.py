@@ -60,9 +60,9 @@ os.environ.pop("SDL_VIDEO_CENTERED", None)
 # =============================================================================
 
 # ===== JUGABILIDAD =====
-AUTO_SPEED = 10                                                 # Velocidad del autorun (px por frame) ERA 2
+AUTO_SPEED = 1                                                 # Velocidad del autorun (px por frame) ERA 2
 FAIL_RETURN_SPEED = 1                                           # Velocidad del autorun mientras el jugador se recupera de un fallo ERA 1.2
-TOTAL_CHALLENGES = 1                                            # Cantidad de desafíos (globos) por nivel
+TOTAL_CHALLENGES = 5                                            # Cantidad de desafíos (globos) por nivel
 FIRST_STOP_TILE = 38                                            # Tile donde se detiene el jugador en el primer desafío
 CHALLENGE_SPACING_TILES = 60                                    # Distancia (en tiles) entre un desafío y el siguiente
 MAX_PRESSES = 1                                                 # Pulsaciones necesarias para reventar un globo
