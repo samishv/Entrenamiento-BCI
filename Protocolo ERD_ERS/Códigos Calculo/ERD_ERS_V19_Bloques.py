@@ -24,15 +24,15 @@ else:
     raise ValueError('ENTORNO_EJECUCION debe ser SPYDER o VSCODE')
 
 PARTICIPANTES_A_ANALIZAR = {
-    'SK1': False, 'SK2': False, 'SK3': False,
-    'SV1': True, 'SV2': False, 'SV3': False,
+    'SK1': False, 'SK2': True, 'SK3': False,
+    'SV1': False, 'SV2': False, 'SV3': False,
 }
 CARPETAS_A_ANALIZAR = {'ME': False, 'MI': True}
 # Detecta TODOS los bloques Dnumero_Bnumero que existan en cada modalidad.
 # No requiere configurar numero de dias ni bloques por dia.
 GENERAR_MULTICANAL = True
 GENERAR_LAPLACIANO = False
-LATERALIDAD = 'diestro'  # diestro o zurdo
+LATERALIDAD = 'zurdo'  # diestro o zurdo
 GUARDAR_FIGURAS = True
 
 FS = 250.0

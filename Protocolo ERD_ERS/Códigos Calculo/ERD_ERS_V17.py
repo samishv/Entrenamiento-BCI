@@ -46,9 +46,9 @@ else:
 # =============================================================================
 PARTICIPANTES_A_ANALIZAR = {
     "SK1": False,
-    "SK2": False,
+    "SK2": True,
     "SK3": False,
-    "SV1": True,
+    "SV1": False,
     "SV2": False,
     "SV3": False,
 }
@@ -65,7 +65,7 @@ ANALISIS_DIAS = {
     "GENERAL": True,
 }
 
-LATERALIDAD = "diestro"                                     # "diestro" o "zurdo"
+LATERALIDAD = "zurdo"                                     # "diestro" o "zurdo"
 SEMILLA_PRUEBA_ALEATORIA = 1507                             # None = seleccion distinta en cada ejecucion
 
 # --- Figuras -----------------------------------------------------------------
