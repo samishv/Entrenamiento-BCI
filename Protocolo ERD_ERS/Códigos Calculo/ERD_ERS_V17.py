@@ -45,12 +45,12 @@ else:
 # VARIABLES MODIFICABLES
 # =============================================================================
 PARTICIPANTES_A_ANALIZAR = {
-    "SK1": True,
-    "SK2": True,
-    "SK3": True,
+    "SK1": False,
+    "SK2": False,
+    "SK3": False,
     "SV1": True,
-    "SV2": True,
-    "SV3": True,
+    "SV2": False,
+    "SV3": False,
 }
 
 CARPETAS_A_ANALIZAR = {
@@ -121,7 +121,7 @@ LIMITES_RELACION_MU_BETA = None                             # igual que LIMITES_
 GENERAR_GRAFICAS = {
     "1_Resultados_ERD_ERS": {
         "Escalogramas": True,
-        "Desviacion Estandar Escalogramas": True,
+        "Desviacion Estandar Escalogramas": False,
         
         "Relacion Mu Beta": False,
         "Relacion Mu Beta Delimitada": False,

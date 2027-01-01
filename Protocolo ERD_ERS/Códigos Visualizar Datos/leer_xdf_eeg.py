@@ -1,7 +1,7 @@
 import pyxdf
 
 # 1. Cargar el archivo XDF
-ruta_archivo = r"C:\Users\lrl13\OneDrive - Instituto Politecnico Nacional\TT1\Entrenamiento-BCI\Protocolo CMC\Signals\SK1\D0_B1.xdf"
+ruta_archivo = r"D:\luiso\Documentos\Luis\UPIITA\TT\Entrenamiento-BCI\Protocolo ERD_ERS\Signals\SV1\D4_B1.xdf"
 streams, header = pyxdf.load_xdf(ruta_archivo)
 
 # 2. Inspeccionar el encabezado general del archivo

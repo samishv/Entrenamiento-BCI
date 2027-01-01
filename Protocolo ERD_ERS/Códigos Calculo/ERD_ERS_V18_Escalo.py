@@ -33,12 +33,12 @@ else:
     raise ValueError('ENTORNO_EJECUCION debe ser "SPYDER" o "VSCODE".')
 
 PARTICIPANTES_A_ANALIZAR = {
-    "SK1": True,
-    "SK2": True,
-    "SK3": True,
+    "SK1": False,
+    "SK2": False,
+    "SK3": False,
     "SV1": True,
-    "SV2": True,
-    "SV3": True,
+    "SV2": False,
+    "SV3": False,
 }
 
 CARPETAS_A_ANALIZAR = {
@@ -75,7 +75,7 @@ FIG_SIZE = (16, 9)
 FIG_DPI = 120
 FIG_FORMATO = "png"
 GUARDAR_FIGURAS = True
-MOSTRAR_FIGURAS = True
+MOSTRAR_FIGURAS = False
 
 # =============================================================================
 # CONSTANTES DEL PROTOCOLO
