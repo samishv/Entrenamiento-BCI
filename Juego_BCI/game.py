@@ -60,9 +60,9 @@ os.environ.pop("SDL_VIDEO_CENTERED", None)
 # =============================================================================
 
 # ===== JUGABILIDAD =====
-AUTO_SPEED = 1                                                 # Velocidad del autorun (px por frame) ERA 2
+AUTO_SPEED = 10                                                 # Velocidad del autorun (px por frame) ERA 2
 FAIL_RETURN_SPEED = 1                                           # Velocidad del autorun mientras el jugador se recupera de un fallo ERA 1.2
-TOTAL_CHALLENGES = 5                                            # Cantidad de desafíos (globos) por nivel
+TOTAL_CHALLENGES = 1                                            # Cantidad de desafíos (globos) por nivel
 FIRST_STOP_TILE = 38                                            # Tile donde se detiene el jugador en el primer desafío
 CHALLENGE_SPACING_TILES = 60                                    # Distancia (en tiles) entre un desafío y el siguiente
 MAX_PRESSES = 1                                                 # Pulsaciones necesarias para reventar un globo
@@ -381,9 +381,73 @@ class Game:
         self._recalc_scaling()
 
     def _present_frame(self):
+    
         self.screen.fill((0, 0, 0))
-        scaled = pygame.transform.scale(self.display, self.blit_size)
-        self.screen.blit(scaled, self.blit_offset)
+    
+        # Renderizado habitual del videojuego.
+        scaled = pygame.transform.scale(
+            self.display,
+            self.blit_size
+        )
+    
+        self.screen.blit(
+            scaled,
+            self.blit_offset
+        )
+    
+        # Dibujar la tarjeta en alta resolución.
+        if (
+            self.journal_open
+            and self.journal_phase in (
+                "ENTER_REVEAL",
+                "VIEW",
+                "EXIT_DARK"
+            )
+            and self.journal_image is not None
+        ):
+            self._draw_journal_image()
+    
+            # Mantener las transiciones sobre la tarjeta.
+            if self.journal_phase != "VIEW":
+    
+                durations = {
+                    "ENTER_REVEAL": JOURNAL_FADE_TO_IMAGE_S,
+                    "EXIT_DARK": JOURNAL_FADE_EXIT_S
+                }
+    
+                duration = max(
+                    0.001,
+                    durations[self.journal_phase]
+                )
+    
+                elapsed = (
+                    pygame.time.get_ticks()
+                    - self.journal_phase_start_ms
+                ) / 1000.0
+    
+                progress = min(
+                    1.0,
+                    max(0.0, elapsed / duration)
+                )
+    
+                eased = progress * progress * (
+                    3.0 - 2.0 * progress
+                )
+    
+                if self.journal_phase == "ENTER_REVEAL":
+                    opacity = round(255 * (1.0 - eased))
+                else:
+                    opacity = round(255 * eased)
+    
+                if opacity:
+                    veil = pygame.Surface(
+                        self.screen.get_size(),
+                        pygame.SRCALPHA
+                    )
+    
+                    veil.fill((0, 0, 0, opacity))
+                    self.screen.blit(veil, (0, 0))
+    
         pygame.display.update()
         self.clock.tick(FPS)
 
@@ -1468,15 +1532,57 @@ class Game:
         """Se ejecuta tras guardar una victoria, incluida la quinta."""
         self.journal_available = False
         self.journal_image = None
+    
         if self._journal_win_count() < JOURNAL_WINS_REQUIRED:
             return
-        path = os.path.join(JOURNAL_FOLDER, f"{self.selected_level:02d}.png")
+    
+        path = os.path.join(
+            JOURNAL_FOLDER,
+            f"{self.selected_level:02d}.png"
+        )
+    
         try:
-            image = pygame.image.load(path).convert_alpha()
-            self.journal_image = pygame.transform.scale(image, self.base_size)
+            # Conserva la resolución original de la tarjeta.
+            self.journal_image = pygame.image.load(path).convert_alpha()
             self.journal_available = True
+    
         except (OSError, pygame.error) as error:
             print(f"[JOURNAL] No se pudo cargar {path}: {error}")
+            
+    def _draw_journal_image(self):
+        """Dibuja la tarjeta directamente sobre la pantalla real."""
+    
+        if self.journal_image is None:
+            return
+    
+        # Dimensiones reales de la superficie de presentación.
+        screen_w, screen_h = self.screen.get_size()
+    
+        image_w, image_h = self.journal_image.get_size()
+    
+        # Mantener la relación de aspecto original.
+        factor = min(
+            screen_w / image_w,
+            screen_h / image_h
+        )
+    
+        new_w = max(1, round(image_w * factor))
+        new_h = max(1, round(image_h * factor))
+    
+        # Redimensionar directamente desde la imagen original.
+        if (new_w, new_h) == (image_w, image_h):
+            scaled_image = self.journal_image
+        else:
+            scaled_image = pygame.transform.smoothscale(
+                self.journal_image,
+                (new_w, new_h)
+            )
+    
+        # Centrar la imagen.
+        x = (screen_w - new_w) // 2
+        y = (screen_h - new_h) // 2
+    
+        self.screen.blit(scaled_image, (x, y))
 
     def _draw_journal_notice(self):
         if not (self.state == self.WIN and self.journal_available):
@@ -1564,7 +1670,7 @@ class Game:
         """Transiciones sin bloquear el bucle ni actualizar el nivel terminado."""
         phase = self.journal_phase
         if phase == "VIEW":
-            self.display.blit(self.journal_image, (0, 0))
+            self.display.fill((0, 0, 0))
             return
         durations = {
             "ENTER_DARK": JOURNAL_FADE_TO_BLACK_S,
@@ -1581,15 +1687,15 @@ class Game:
             self.display.blit(self.journal_previous_frame, (0, 0))
             opacity = round(255 * eased)
         elif phase == "ENTER_REVEAL":
-            self.display.blit(self.journal_image, (0, 0))
+            self.display.fill((0, 0, 0))
             opacity = round(255 * (1.0 - eased))
         elif phase == "EXIT_DARK":
-            self.display.blit(self.journal_image, (0, 0))
+            self.display.fill((0, 0, 0))
             opacity = round(255 * eased)
         else:  # EXIT_REVEAL
             self._draw_main_menu_for_journal()
             opacity = round(255 * (1.0 - eased))
-        if opacity:
+        if opacity and phase not in ("ENTER_REVEAL", "EXIT_DARK"):
             veil = pygame.Surface(self.base_size, pygame.SRCALPHA)
             veil.fill((0, 0, 0, opacity))
             self.display.blit(veil, (0, 0))
